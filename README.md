@@ -15,7 +15,7 @@ Final capstone project, Haziq bin Zulkifli. Test data only: every company, name 
 | 3 | Database tables: users, roles, departments, documents, tickets, audit log | Done |
 | 4 | Accounts: sign-up with e-mail check, login, roles and permissions | Done |
 | 5 | Document upload and search (RAG with pgvector, sensitivity levels) | Done |
-| 6 | LangGraph agent: classify, prioritise, search documents and ERP, answer or escalate | |
+| 6 | LangGraph agent: classify, prioritise, search documents and ERP, answer or escalate | Done |
 | 7 | Next.js frontend: staff, department rep, department head and admin screens | |
 | 8 | Security hardening and load handling | |
 | 9 | Testing (unit, AI trick prompts, load), deployment and documentation | |
@@ -30,6 +30,7 @@ PartsDesk/
 ├── db/init/               SQL run once when the database is first created
 ├── db/migrations/         numbered SQL files that build the tables (Step 3)
 ├── docs/DATABASE.md       tables, relationships and access rules
+├── docs/AGENT.md          how the AI agent decides
 ├── data/erp/              mock ERP data for Tekmotif (suppliers, parts, BOMs, orders)
 ├── data/documents/        mock company documents (SOPs, policies, specs, price lists)
 ├── backend/               FastAPI backend (Python)
@@ -39,6 +40,8 @@ PartsDesk/
 │   ├── scripts/create_admin.py  creates the first admin account
 │   ├── scripts/send_emails.py   retries e-mails that could not be sent
 │   ├── scripts/seed_demo.py     demo users for every role + loads the company documents
+│   ├── scripts/try_agent.py     asks the agent realistic questions as different users
+│   ├── scripts/check_sla.py     reminds heads and management about overdue tickets
 │   ├── tests/             automated tests (python -m pytest)
 │   └── check_setup.py     checks that everything is reachable
 └── frontend/              Next.js frontend (added in Step 7)
@@ -303,6 +306,40 @@ prompt-injection attempt and is left waiting for approval with a warning.
 Try it: log in as `staff@tekmotif.test` and `POST /search` for "contract price M10 bolts": nothing confidential
 comes back. Log in as `prc.rep@tekmotif.test` and search again: the supplier contract appears.
 
+## Step 6: The AI agent and tickets
+
+A LangGraph graph handles each new ticket: check the question, classify it (department, priority), search the
+documents the requester may read, run read-only ERP lookups the requester's role allows, draft an answer from
+those sources only, then **plain code** decides: answer, or hand over to the department. How it works and why:
+[docs/AGENT.md](docs/AGENT.md).
+
+| Endpoint | Who | What it does |
+|---|---|---|
+| `POST /tickets` | Anyone | Ask. Returns at once; the AI works in the background (a few seconds) |
+| `GET /tickets`, `GET /tickets/{id}` | Anyone | Tickets you may see, with the conversation and the sources behind each answer |
+| `POST /tickets/{id}/accept` | Requester | The answer solved it |
+| `POST /tickets/{id}/escalate` | Requester | I want a person |
+| `POST /tickets/{id}/messages` | Requester, department | Reply. Department replies e-mail the requester; `internal: true` = staff-only note |
+| `PATCH /tickets/{id}` | Department reps, heads | Re-route, change priority or status, assign |
+| `POST /tickets/{id}/messages/{mid}/save-as-knowledge` | Department reps, heads | Turn a good reply into a document (head approves) |
+| `GET /admin/ticket-summary` | Admin | Counts per department and status, no contents |
+
+### Run
+
+```powershell
+python -m pip install -r requirements.txt
+python check_setup.py
+python -m pytest -v
+python scripts/try_agent.py
+```
+
+`check_setup.py` adds an "AI model" line (one small request to `LLM_MODEL`). `pytest` runs the agent with a fake
+model and fake ERP (free, offline). `try_agent.py` asks 8 realistic questions as different demo users with the
+real model and ERPNext, and prints what the agent decided and why. Every question becomes a real ticket.
+
+Overdue tickets: `python scripts/check_sla.py` reminds the department head (first time) and management (after
+that). It runs on a schedule from Step 8.
+
 ## Services and ports
 
 | Service | Address | Used for |
@@ -341,6 +378,9 @@ Ports are bound to 127.0.0.1 only, so other computers on the network cannot reac
 | Login says incorrect, but the password is right | The account may be locked (5 wrong tries, 15 minutes). An admin can `POST /admin/users/{id}/unlock` |
 | Confirmation e-mail never arrives | Check Mailpit (http://localhost:8025). If the mail server was down, run `python scripts/send_emails.py` |
 | `[FAIL] Embeddings: AuthenticationError` | `OPENAI_API_KEY` in `.env` is wrong or has no credit |
+| `[FAIL] AI model: ... model_not_found` | `LLM_MODEL` in `.env` is not a model your OpenAI key can use |
+| Every ticket is escalated with "the AI assistant had a technical problem" | Look at the uvicorn window for the error; often the OpenAI key, or ERPNext not running (start it, or set `ERP_PROVIDER=fake`) |
+| Ticket stays `new` | The background task did not run: the API was stopped right after the request. Ask again |
 | Uploaded document stays `failed` | `processing_error` says why (no text, password, damaged). Fix the file and upload again, or `POST /documents/{id}/reprocess` after an OpenAI outage |
 | `409` when approving | The document is still being read, or it failed. Check `processing_state` |
 | `[FAIL] App login: ... password authentication failed` | `APP_DB_PASSWORD` changed in `.env`: run `python scripts/migrate.py` again, it updates the password |

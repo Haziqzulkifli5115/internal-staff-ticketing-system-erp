@@ -16,6 +16,7 @@ class Settings(BaseSettings):
 
     app_env: str = "development"
     company_name: str = "Tekmotif Auto Components Sdn Bhd (test)"
+    company_timezone: str = "Asia/Kuala_Lumpur"   # times in messages and e-mails
 
     db_host: str = "127.0.0.1"
     db_port: int = 5440
@@ -62,6 +63,11 @@ class Settings(BaseSettings):
     # Documents (Step 5)
     upload_dir: str = "uploads"           # relative to the project folder; never served directly
     max_upload_mb: int = 20
+
+    # The AI agent (Step 6)
+    auto_answer_max_priority: str = "low"   # the AI answers by itself only up to this priority
+    ai_min_confidence: float = 0.7          # below this, a person answers instead
+    erp_provider: str = "erpnext"           # erpnext, or fake (offline mock data, for tests)
 
     erp_url: str = "http://localhost:8090"
     erp_api_key: str = ""

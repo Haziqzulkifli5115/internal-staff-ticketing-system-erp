@@ -82,6 +82,24 @@ def check_embeddings(s) -> None:
         report(False, "Embeddings", f"{type(error).__name__}: {str(error)[:200]}")
 
 
+def check_model(s) -> None:
+    if s.llm_provider == "fake":
+        print("  [SKIP] AI model: LLM_PROVIDER=fake (offline test mode)")
+        return
+    if not s.openai_api_key.get_secret_value():
+        print("  [SKIP] AI model: no OPENAI_API_KEY in .env yet")
+        return
+    try:
+        import time
+        from app.ai.llm import get_llm
+        started = time.perf_counter()
+        t = get_llm().triage("Leave", "How many days of annual leave do I get?", "- HR: leave\n- IT: accounts")
+        report(t.department_code == "HR", "AI model",
+               f"{s.llm_model} answered in {time.perf_counter() - started:.1f}s (classified as {t.department_code})")
+    except Exception as error:
+        report(False, "AI model", f"{type(error).__name__}: {str(error)[:200]}")
+
+
 def main() -> int:
     print("PartsDesk setup check\n")
 
@@ -160,8 +178,9 @@ def main() -> int:
     else:
         check_erp(s)
 
-    # 6. Embeddings (Step 5): one tiny request to OpenAI
+    # 6. Embeddings (Step 5) and the chat model (Step 6): one tiny request each
     check_embeddings(s)
+    check_model(s)
 
     passed = sum(results)
     print(f"\n{passed} of {len(results)} checks passed.")

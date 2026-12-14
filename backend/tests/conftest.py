@@ -8,8 +8,10 @@ rolled back at the end, so the database is left exactly as it was.
 import os
 from uuid import uuid4
 
-# Tests never call OpenAI: offline, free, repeatable embeddings (see app/ai/embeddings.py)
+# Tests never call OpenAI or ERPNext: offline, free, repeatable (see app/ai and app/erp)
 os.environ["EMBED_PROVIDER"] = "fake"
+os.environ["LLM_PROVIDER"] = "fake"        # keyword rules instead of a paid model (app/ai/llm.py)
+os.environ["ERP_PROVIDER"] = "fake"        # mock data file instead of ERPNext (app/erp/client.py)
 
 import psycopg  # noqa: E402
 import pytest  # noqa: E402

@@ -16,6 +16,7 @@ from app.admin.router import router as admin_router
 from app.auth.router import router as auth_router
 from app.auth.service import AuthError
 from app.documents.router import router as documents_router
+from app.tickets.router import router as tickets_router
 from app.cache import get_redis
 from app.config import get_settings
 from app.db import close_pool, get_pool, open_pool
@@ -32,7 +33,7 @@ async def lifespan(_: FastAPI):
     close_pool()
 
 
-app = FastAPI(title="PartsDesk API", version="0.5.0", lifespan=lifespan,
+app = FastAPI(title="PartsDesk API", version="0.6.0", lifespan=lifespan,
               description="Internal staff ticketing with AI for Tekmotif Auto Components (test data).")
 
 app.add_middleware(
@@ -46,6 +47,7 @@ app.add_middleware(
 app.include_router(auth_router)
 app.include_router(admin_router)
 app.include_router(documents_router)
+app.include_router(tickets_router)
 
 
 @app.exception_handler(AuthError)
