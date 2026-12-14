@@ -12,7 +12,7 @@ Final capstone project, Haziq bin Zulkifli. Test data only: every company, name 
 |---|---|---|
 | 1 | Project setup: folder, Git, `.env`, Docker (PostgreSQL + pgvector, Redis, Mailpit), backend health check | Done |
 | 2 | ERPNext in Docker with mock car parts data | Done |
-| 3 | Database tables: users, roles, departments, documents, tickets, audit log | |
+| 3 | Database tables: users, roles, departments, documents, tickets, audit log | Done |
 | 4 | Accounts: sign-up with e-mail check, login, roles and permissions | |
 | 5 | Document upload and search (RAG with pgvector, sensitivity levels) | |
 | 6 | LangGraph agent: classify, prioritise, search documents and ERP, answer or escalate | |
@@ -28,10 +28,14 @@ PartsDesk/
 ├── docker-compose.erp.yml ERPNext, the company's ERP (Step 2)
 ├── .env.example           settings template (copy to .env)
 ├── db/init/               SQL run once when the database is first created
+├── db/migrations/         numbered SQL files that build the tables (Step 3)
+├── docs/DATABASE.md       tables, relationships and access rules
 ├── data/erp/              mock ERP data for Tekmotif (suppliers, parts, BOMs, orders)
 ├── backend/               FastAPI backend (Python)
 │   ├── app/               the API code
 │   ├── scripts/seed_erp.py  loads the mock data into ERPNext, creates the read-only login
+│   ├── scripts/migrate.py   creates/updates the database tables
+│   ├── tests/             automated tests (python -m pytest)
 │   └── check_setup.py     checks that everything is reachable
 └── frontend/              Next.js frontend (added in Step 7)
 ```
@@ -177,6 +181,35 @@ The script is safe to run again: anything already there is skipped.
 | Start again | `docker compose -f docker-compose.erp.yml up -d` |
 | Delete everything and start over | `docker compose -f docker-compose.erp.yml down -v` |
 
+## Step 3: Database tables and access rules
+
+The tables are built by the numbered files in `db/migrations`, applied in order by `scripts/migrate.py`, which
+remembers what has already run. Never edit a file that has run; add a new numbered one. Full description:
+[docs/DATABASE.md](docs/DATABASE.md).
+
+The permission table from the proposal is enforced **inside PostgreSQL** with row-level security, as a second
+safety net behind the backend. The backend logs in as `partsdesk_app`, which is not a superuser, so the rules
+always apply to it; the owner login (`DB_USER`) is used only to create tables.
+
+### Run
+
+`.env` needs `APP_DB_USER` and `APP_DB_PASSWORD` (random secret). Then, from the backend folder:
+
+```powershell
+.venv\Scripts\activate
+python -m pip install -r requirements.txt
+python scripts/migrate.py
+python check_setup.py
+python -m pytest -v
+```
+
+`migrate.py` creates 15 tables and the `partsdesk_app` login. `check_setup.py` adds two lines: all migrations
+applied, and the app login is one that row-level security applies to. `pytest` builds a small test company (one
+person per role, documents at every sensitivity level, two tickets), checks that each person sees exactly what the
+permission table allows and that misuse is refused, then rolls everything back.
+
+`python scripts/migrate.py --status` shows what has and has not run, without changing anything.
+
 ## Services and ports
 
 | Service | Address | Used for |
@@ -206,3 +239,8 @@ Ports are bound to 127.0.0.1 only, so other computers on the network cannot reac
 | `seed_erp.py`: `Login as Administrator failed` | `ERP_ADMIN_PASSWORD` in `.env` differs from the one the site was created with; the site keeps the first one |
 | `seed_erp.py`: `ERPNext refused a step: ...` | The message says which document and why. Fix it (or tell me the message) and run the script again |
 | `[FAIL] ERPNext login: HTTP 401` | The API key changed. Run `python scripts/seed_erp.py` again; it writes a new key to `.env` |
+| `Settings: ... app_db_password Field required` | Add `APP_DB_USER` and `APP_DB_PASSWORD` to `.env` |
+| `migrate.py`: `... failed and was rolled back` | Nothing from that file was kept. Send the error; fix the file and run again |
+| `migrate.py`: `WARNING: file changed after it was applied` | An applied migration was edited; the edit was not run. Put the change in a new numbered file |
+| `pytest`: `SKIPPED ... Database not reachable as partsdesk_app` | Run `python scripts/migrate.py` first (it creates that login) |
+| `[FAIL] App login: ... password authentication failed` | `APP_DB_PASSWORD` changed in `.env`: run `python scripts/migrate.py` again, it updates the password |

@@ -20,8 +20,12 @@ class Settings(BaseSettings):
     db_host: str = "127.0.0.1"
     db_port: int = 5440
     db_name: str = "partsdesk"
+    # Owner login: creates the tables (migrations only). It is a superuser, so row-level security does not apply.
     db_user: str = "partsdesk"
     db_password: SecretStr
+    # App login: what the backend uses for everything else. Row-level security applies to it.
+    app_db_user: str = "partsdesk_app"
+    app_db_password: SecretStr
 
     redis_host: str = "127.0.0.1"
     redis_port: int = 6380
@@ -38,18 +42,26 @@ class Settings(BaseSettings):
     erp_api_key: str = ""
     erp_api_secret: SecretStr = SecretStr("")
 
-    @property
-    def db_conninfo(self) -> str:
+    def _conninfo(self, user: str, password: SecretStr, name: str) -> str:
         return make_conninfo(
             host=self.db_host,
             port=self.db_port,
             dbname=self.db_name,
-            user=self.db_user,
-            password=self.db_password.get_secret_value(),
+            user=user,
+            password=password.get_secret_value(),
             connect_timeout=5,
-            application_name="partsdesk-backend",
+            application_name=name,
         )
 
+    @property
+    def db_conninfo(self) -> str:
+        """The backend's login (partsdesk_app)."""
+        return self._conninfo(self.app_db_user, self.app_db_password, "partsdesk-backend")
+
+    @property
+    def db_owner_conninfo(self) -> str:
+        """The owner login, for migrations and setup checks only."""
+        return self._conninfo(self.db_user, self.db_password, "partsdesk-owner")
 
 @lru_cache
 def get_settings() -> Settings:

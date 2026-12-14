@@ -1,4 +1,4 @@
-"""Step 1 check: is everything set up and reachable?
+"""Setup check: is everything set up and reachable?
 
 Run from the backend folder, with the virtual environment active and Docker running:
     python check_setup.py
@@ -40,6 +40,31 @@ def check_erp(s) -> None:
         report(False, "ERPNext", f"{type(error).__name__}: is it running? docker compose -f docker-compose.erp.yml ps")
 
 
+def check_database(s) -> None:
+    """Step 3: migrations applied, and the app login is a normal login that row-level security applies to."""
+    import psycopg
+    from scripts.migrate import MIGRATIONS_DIR
+    with psycopg.connect(s.db_owner_conninfo) as conn:
+        has_table = conn.execute("SELECT to_regclass('public.schema_migrations') IS NOT NULL").fetchone()[0]
+        applied = {r[0] for r in conn.execute("SELECT filename FROM schema_migrations")} if has_table else set()
+    pending = sorted(p.name for p in MIGRATIONS_DIR.glob("*.sql") if p.name not in applied)
+    report(not pending, "Database tables",
+           f"{len(applied)} migrations applied" if not pending
+           else f"{len(pending)} not applied yet ({pending[0]} ...). Run: python scripts/migrate.py")
+    if pending:
+        return
+    try:
+        with psycopg.connect(s.db_conninfo) as conn:
+            superuser, bypass = conn.execute(
+                "SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user").fetchone()
+            visible = conn.execute("SELECT count(*) FROM tickets").fetchone()[0]
+        safe = not superuser and not bypass and visible == 0
+        report(safe, "App login", f"{s.app_db_user}: row-level security applies" if safe
+               else f"{s.app_db_user} is a superuser or bypasses row-level security, run python scripts/migrate.py")
+    except Exception as error:
+        report(False, "App login", f"{type(error).__name__}: {error}. Run python scripts/migrate.py")
+
+
 def main() -> int:
     print("PartsDesk setup check\n")
 
@@ -53,19 +78,21 @@ def main() -> int:
     except Exception as error:
         report(False, "Settings", f"{error}\n         Fill in the empty values in .env")
         return 1
-    weak = [n for n, v in (("DB_PASSWORD", s.db_password), ("REDIS_PASSWORD", s.redis_password))
+    weak = [n for n, v in (("DB_PASSWORD", s.db_password), ("APP_DB_PASSWORD", s.app_db_password),
+                           ("REDIS_PASSWORD", s.redis_password))
             if len(v.get_secret_value()) < 12]
     report(not weak, "Settings", "loaded" if not weak else f"use a longer random value for {', '.join(weak)}")
 
     # 2. PostgreSQL + extensions
     try:
         import psycopg
-        with psycopg.connect(s.db_conninfo) as conn:
+        with psycopg.connect(s.db_owner_conninfo) as conn:
             version = conn.execute("SHOW server_version").fetchone()[0]
             exts = {r[0]: r[1] for r in conn.execute("SELECT extname, extversion FROM pg_extension")}
         report(True, "PostgreSQL", f"version {version} on {s.db_host}:{s.db_port}")
         for ext in ("vector", "citext", "pgcrypto"):
             report(ext in exts, f"Extension {ext}", exts.get(ext, "missing (see db/init/001_extensions.sql)"))
+        check_database(s)
     except Exception as error:
         text = str(error)
         if "password authentication failed" in text:
