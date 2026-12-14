@@ -14,7 +14,7 @@ Final capstone project, Haziq bin Zulkifli. Test data only: every company, name 
 | 2 | ERPNext in Docker with mock car parts data | Done |
 | 3 | Database tables: users, roles, departments, documents, tickets, audit log | Done |
 | 4 | Accounts: sign-up with e-mail check, login, roles and permissions | Done |
-| 5 | Document upload and search (RAG with pgvector, sensitivity levels) | |
+| 5 | Document upload and search (RAG with pgvector, sensitivity levels) | Done |
 | 6 | LangGraph agent: classify, prioritise, search documents and ERP, answer or escalate | |
 | 7 | Next.js frontend: staff, department rep, department head and admin screens | |
 | 8 | Security hardening and load handling | |
@@ -31,12 +31,14 @@ PartsDesk/
 ├── db/migrations/         numbered SQL files that build the tables (Step 3)
 ├── docs/DATABASE.md       tables, relationships and access rules
 ├── data/erp/              mock ERP data for Tekmotif (suppliers, parts, BOMs, orders)
+├── data/documents/        mock company documents (SOPs, policies, specs, price lists)
 ├── backend/               FastAPI backend (Python)
 │   ├── app/               the API code
 │   ├── scripts/seed_erp.py  loads the mock data into ERPNext, creates the read-only login
 │   ├── scripts/migrate.py   creates/updates the database tables
 │   ├── scripts/create_admin.py  creates the first admin account
 │   ├── scripts/send_emails.py   retries e-mails that could not be sent
+│   ├── scripts/seed_demo.py     demo users for every role + loads the company documents
 │   ├── tests/             automated tests (python -m pytest)
 │   └── check_setup.py     checks that everything is reachable
 └── frontend/              Next.js frontend (added in Step 7)
@@ -253,6 +255,54 @@ http://localhost:8000/docs: `POST /auth/login`, copy `access_token`, click **Aut
 To try sign-up: `POST /auth/register`, open the e-mail in Mailpit (http://localhost:8025) and click the link.
 For the reset link, copy the token from the e-mail into `POST /auth/reset-password` (the page comes in Step 7).
 
+## Step 5: Documents and AI search
+
+Department reps and heads upload documents; the department head approves them; only approved documents are
+searched, and only those the person asking may read (the access rules from Step 3 apply to the search itself).
+
+| Endpoint | Who | What it does |
+|---|---|---|
+| `POST /documents` | Rep, head | Upload PDF, Word, .txt or .md (max 20 MB) with title, sensitivity, technical yes/no |
+| `GET /documents`, `GET /documents/{id}` | Anyone | Only documents you may see |
+| `GET /documents/{id}/file` | Anyone allowed | Download the original; confidential/restricted downloads are audit-logged |
+| `POST /documents/{id}/approve`, `/reject`, `/archive` | Head of that department | Approve = the AI may use it from now on |
+| `POST /documents/{id}/reprocess` | Rep, head | Read a failed document again |
+| `POST /documents/{id}/allowed-users` | Head | Name a person who may open a restricted document |
+| `POST /search` | Anyone | Hybrid search: meaning (pgvector embeddings) + keywords (finds part numbers like FG-BR-220) |
+
+**How a document is processed:** the real file type is checked from its content (a renamed program is refused);
+the text is read (password-protected, damaged, scanned-without-text and "zip bomb" files are refused with a
+reason); split into chunks of about 1,200 characters; passages that try to give the AI orders ("ignore previous
+instructions ...") are flagged, shown to the approver as a warning, and never given to the AI; the rest are
+embedded with OpenAI `text-embedding-3-small` and stored in pgvector.
+
+### Run
+
+`.env` needs `OPENAI_API_KEY` and the Step 5 settings from `.env.example`.
+
+```powershell
+python -m pip install -r requirements.txt
+python scripts/migrate.py
+python check_setup.py
+python -m pytest -v
+python scripts/seed_demo.py
+```
+
+`seed_demo.py` creates demo users (all with `DEMO_PASSWORD` from `.env`) and loads the 11 documents in
+`data/documents`, embedding them with OpenAI (a few cents). One of them, the Fastenex supplier e-mail, contains a
+prompt-injection attempt and is left waiting for approval with a warning.
+
+| Demo user | Role | Department |
+|---|---|---|
+| gm@tekmotif.test | Management | Management |
+| engineer@tekmotif.test | Engineer | Engineering |
+| staff@tekmotif.test | Staff | Production |
+| prc.head@, fin.head@, hr.head@, eng.head@, qua.head@, prd.head@, it.head@ | Dept Head | each department |
+| prc.rep@, fin.rep@, hr.rep@, eng.rep@, qua.rep@, prd.rep@ | Dept Rep | each department |
+
+Try it: log in as `staff@tekmotif.test` and `POST /search` for "contract price M10 bolts": nothing confidential
+comes back. Log in as `prc.rep@tekmotif.test` and search again: the supplier contract appears.
+
 ## Services and ports
 
 | Service | Address | Used for |
@@ -290,4 +340,7 @@ Ports are bound to 127.0.0.1 only, so other computers on the network cannot reac
 | `429 Too many attempts` while testing | Wait 15 minutes, or clear the counters: `docker compose exec redis sh -c "redis-cli --scan --pattern 'rl:*' \| xargs -r redis-cli del"` |
 | Login says incorrect, but the password is right | The account may be locked (5 wrong tries, 15 minutes). An admin can `POST /admin/users/{id}/unlock` |
 | Confirmation e-mail never arrives | Check Mailpit (http://localhost:8025). If the mail server was down, run `python scripts/send_emails.py` |
+| `[FAIL] Embeddings: AuthenticationError` | `OPENAI_API_KEY` in `.env` is wrong or has no credit |
+| Uploaded document stays `failed` | `processing_error` says why (no text, password, damaged). Fix the file and upload again, or `POST /documents/{id}/reprocess` after an OpenAI outage |
+| `409` when approving | The document is still being read, or it failed. Check `processing_state` |
 | `[FAIL] App login: ... password authentication failed` | `APP_DB_PASSWORD` changed in `.env`: run `python scripts/migrate.py` again, it updates the password |

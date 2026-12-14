@@ -5,13 +5,17 @@ exactly as it will in the real system. Everything they create happens inside one
 rolled back at the end, so the database is left exactly as it was.
 """
 
+import os
 from uuid import uuid4
 
-import psycopg
-import pytest
-from psycopg.rows import dict_row
+# Tests never call OpenAI: offline, free, repeatable embeddings (see app/ai/embeddings.py)
+os.environ["EMBED_PROVIDER"] = "fake"
 
-from app.config import get_settings
+import psycopg  # noqa: E402
+import pytest  # noqa: E402
+from psycopg.rows import dict_row  # noqa: E402
+
+from app.config import get_settings  # noqa: E402
 
 # key: (role, department code)
 PEOPLE = {
@@ -78,8 +82,8 @@ class World:
             approved = status == "approved"
             row = self.q(
                 """INSERT INTO documents (title, department_id, sensitivity, is_technical, status,
-                                          uploaded_by, approved_by, approved_at)
-                   VALUES (%s, %s, %s, %s, %s, %s, %s, CASE WHEN %s THEN now() END) RETURNING id""",
+                                          uploaded_by, approved_by, approved_at, processing_state)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, CASE WHEN %s THEN now() END, 'ready') RETURNING id""",
                 (f"{name} {self.tag}", self.departments[dept], sensitivity, technical, status,
                  self.users.get(uploaded_by), self.users["head_prc"] if approved else None, approved))[0]
             self.docs[name] = row["id"]

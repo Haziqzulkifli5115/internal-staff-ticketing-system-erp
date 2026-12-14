@@ -50,6 +50,19 @@ class Settings(BaseSettings):
     frontend_url: str = "http://localhost:8000"    # where e-mail links point; the Next.js site from Step 7
     cookie_secure: bool = False                    # true when served over HTTPS
 
+    # AI models (Step 5-6). EMBED_PROVIDER=fake gives offline test vectors (no OpenAI calls).
+    llm_provider: str = "openai"
+    llm_model: str = "gpt-6-luna"
+    llm_reasoning_effort: str = "low"
+    openai_api_key: SecretStr = SecretStr("")
+    embed_provider: str = "openai"
+    embed_model: str = "text-embedding-3-small"
+    embed_dimensions: int = 1536          # must match vector(1536) in db/migrations/002_documents.sql
+
+    # Documents (Step 5)
+    upload_dir: str = "uploads"           # relative to the project folder; never served directly
+    max_upload_mb: int = 20
+
     erp_url: str = "http://localhost:8090"
     erp_api_key: str = ""
     erp_api_secret: SecretStr = SecretStr("")
@@ -57,6 +70,11 @@ class Settings(BaseSettings):
     @property
     def allowed_domains(self) -> set[str]:
         return {d.strip().lower() for d in self.allowed_email_domains.split(",") if d.strip()}
+
+    @property
+    def upload_path(self) -> Path:
+        path = Path(self.upload_dir)
+        return path if path.is_absolute() else ROOT / path
 
     @property
     def is_production(self) -> bool:

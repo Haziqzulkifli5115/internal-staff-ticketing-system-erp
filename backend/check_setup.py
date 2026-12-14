@@ -65,6 +65,23 @@ def check_database(s) -> None:
         report(False, "App login", f"{type(error).__name__}: {error}. Run python scripts/migrate.py")
 
 
+def check_embeddings(s) -> None:
+    if s.embed_provider == "fake":
+        print("  [SKIP] Embeddings: EMBED_PROVIDER=fake (offline test mode)")
+        return
+    if not s.openai_api_key.get_secret_value():
+        print("  [SKIP] Embeddings: no OPENAI_API_KEY in .env yet")
+        return
+    try:
+        from app.ai.embeddings import get_embedder
+        vector = get_embedder().embed_query("brake caliper mounting bracket")
+        ok = len(vector) == s.embed_dimensions
+        report(ok, "Embeddings", f"{s.embed_model}, {len(vector)} numbers" if ok
+               else f"got {len(vector)} numbers, the database expects {s.embed_dimensions}")
+    except Exception as error:
+        report(False, "Embeddings", f"{type(error).__name__}: {str(error)[:200]}")
+
+
 def main() -> int:
     print("PartsDesk setup check\n")
 
@@ -142,6 +159,9 @@ def main() -> int:
         print("  [SKIP] ERPNext: no ERP_API_KEY yet (run python scripts/seed_erp.py, README Step 2)")
     else:
         check_erp(s)
+
+    # 6. Embeddings (Step 5): one tiny request to OpenAI
+    check_embeddings(s)
 
     passed = sum(results)
     print(f"\n{passed} of {len(results)} checks passed.")
