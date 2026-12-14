@@ -16,7 +16,7 @@ Final capstone project, Haziq bin Zulkifli. Test data only: every company, name 
 | 4 | Accounts: sign-up with e-mail check, login, roles and permissions | Done |
 | 5 | Document upload and search (RAG with pgvector, sensitivity levels) | Done |
 | 6 | LangGraph agent: classify, prioritise, search documents and ERP, answer or escalate | Done |
-| 7 | Next.js frontend: staff, department rep, department head and admin screens | |
+| 7 | Next.js frontend: staff, department rep, department head and admin screens | Done |
 | 8 | Security hardening and load handling | |
 | 9 | Testing (unit, AI trick prompts, load), deployment and documentation | |
 
@@ -44,7 +44,10 @@ PartsDesk/
 │   ├── scripts/check_sla.py     reminds heads and management about overdue tickets
 │   ├── tests/             automated tests (python -m pytest)
 │   └── check_setup.py     checks that everything is reachable
-└── frontend/              Next.js frontend (added in Step 7)
+└── frontend/              Next.js frontend (Step 7)
+    ├── app/               one folder per page (tickets, queue, documents, admin ...)
+    ├── components/        page frame, tables, badges
+    └── lib/               API client, login state, types
 ```
 
 ## Setup (Windows, PowerShell)
@@ -340,6 +343,44 @@ real model and ERPNext, and prints what the agent decided and why. Every questio
 Overdue tickets: `python scripts/check_sla.py` reminds the department head (first time) and management (after
 that). It runs on a schedule from Step 8.
 
+## Step 7: The web app (Next.js)
+
+Next.js 16 with TypeScript, at http://localhost:3000. It only talks to the API; every rule is still enforced by
+the backend and the database.
+
+| Page | Who | What |
+|---|---|---|
+| `/login`, `/register`, `/auth/verify-email`, `/forgot-password`, `/reset-password` | Everyone | Accounts. The links in e-mails open these pages |
+| `/tickets/new` | Everyone except admin | Ask a question, optionally suggest a department |
+| `/tickets` | Everyone except admin | My questions |
+| `/tickets/{id}` | Requester, department, management | The conversation, the sources behind every AI answer, accept / ask for a person; department staff: reply, internal note, resolve, priority, status, re-route, assign to me, save a reply as knowledge |
+| `/queue` | Reps, heads | The department's tickets: needs action, waiting, answered by AI, resolved. Late ones in red. Refreshes every 30 s |
+| `/documents` | Everyone (sees what they may read) | Reps and heads upload; heads approve, reject, archive; warnings about injected instructions are shown |
+| `/overview` | Management (all departments), heads (own) | Totals, share answered by the AI, late tickets |
+| `/admin` | Admin | Users: role, department, deactivate, unlock. Ticket counts per department (no contents) |
+
+**Login safety in the browser:** the access token is kept only in memory (not in localStorage, where a
+malicious script could read it); staying logged in uses the httpOnly refresh cookie; only one refresh runs at a
+time, and two tabs refreshing at the same moment are not mistaken for token theft.
+
+### Run
+
+Needs Node.js 20.9 or newer (`node --version`). In `.env` (project folder) set `FRONTEND_URL=http://localhost:3000`
+so e-mail links open the web app, then restart uvicorn.
+
+```powershell
+cd frontend
+copy .env.local.example .env.local
+npm install
+npm run dev
+```
+
+Open http://localhost:3000 and log in as a demo user (`DEMO_PASSWORD` from `.env`), for example
+`staff@tekmotif.test` to ask questions, `prc.rep@tekmotif.test` for the Procurement queue,
+`prc.head@tekmotif.test` to approve the waiting Fastenex document, `gm@tekmotif.test` for the overview.
+
+Check that it builds for production too: `npm run build`.
+
 ## Services and ports
 
 | Service | Address | Used for |
@@ -348,6 +389,7 @@ that). It runs on a schedule from Step 8.
 | Redis | 127.0.0.1:6380 | Cache, rate limits, job queue |
 | Mailpit | http://localhost:8025 (inbox), 127.0.0.1:1025 (SMTP) | Catches all e-mails in development |
 | Backend API | http://localhost:8000 | FastAPI |
+| Web app | http://localhost:3000 | Next.js (Step 7) |
 | ERPNext | http://localhost:8090 | The company's ERP (Step 2) |
 
 Ports are bound to 127.0.0.1 only, so other computers on the network cannot reach them.
@@ -381,6 +423,9 @@ Ports are bound to 127.0.0.1 only, so other computers on the network cannot reac
 | `[FAIL] AI model: ... model_not_found` | `LLM_MODEL` in `.env` is not a model your OpenAI key can use |
 | Every ticket is escalated with "the AI assistant had a technical problem" | Look at the uvicorn window for the error; often the OpenAI key, or ERPNext not running (start it, or set `ERP_PROVIDER=fake`) |
 | Ticket stays `new` | The background task did not run: the API was stopped right after the request. Ask again |
+| Web app says "Cannot reach PartsDesk" | The API is not running (uvicorn), or `NEXT_PUBLIC_API_URL` in `frontend/.env.local` is wrong |
+| Logged out after every page reload | The refresh cookie is not stored: open the app at `http://localhost:3000` (not 127.0.0.1) with the API at `http://localhost:8000` |
+| E-mail links open the API instead of the web app | `FRONTEND_URL=http://localhost:3000` in `.env`, then restart uvicorn |
 | Uploaded document stays `failed` | `processing_error` says why (no text, password, damaged). Fix the file and upload again, or `POST /documents/{id}/reprocess` after an OpenAI outage |
 | `409` when approving | The document is still being read, or it failed. Check `processing_state` |
 | `[FAIL] App login: ... password authentication failed` | `APP_DB_PASSWORD` changed in `.env`: run `python scripts/migrate.py` again, it updates the password |

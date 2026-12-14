@@ -234,12 +234,29 @@ def test_refresh_gives_new_token_and_old_refresh_token_cannot_be_reused(client):
     stolen = client.cookies.get("pd_refresh")
     again = client.post("/auth/refresh")
     assert again.status_code == 200
-    # An attacker replays the old refresh token: every session of the user is ended
+    # A minute later an attacker replays the old refresh token: every session of the user is ended
+    with owner() as conn:
+        conn.execute("""UPDATE user_sessions SET revoked_at = now() - interval '1 minute'
+                        WHERE user_id = (SELECT id FROM users WHERE email = %s) AND revoked_at IS NOT NULL""", (email,))
     client.cookies.clear()
     client.cookies.set("pd_refresh", stolen)
     assert client.post("/auth/refresh").status_code == 401
     assert client.get("/auth/me", headers=auth(again.json()["access_token"])).status_code == 401
     assert client.get("/auth/me", headers=auth(first.json()["access_token"])).status_code == 401
+
+
+def test_two_tabs_refreshing_at_once_is_not_treated_as_theft(client):
+    email = make_user()
+    client.cookies.clear()
+    login(client, email)
+    first_cookie = client.cookies.get("pd_refresh")
+    winner = client.post("/auth/refresh")                 # tab 1
+    assert winner.status_code == 200
+    client.cookies.clear()
+    client.cookies.set("pd_refresh", first_cookie)
+    assert client.post("/auth/refresh").status_code == 401  # tab 2, same old cookie, a moment later
+    # Tab 1's session is untouched
+    assert client.get("/auth/me", headers=auth(winner.json()["access_token"])).status_code == 200
 
 
 def test_logout_ends_the_session_immediately(client):

@@ -85,6 +85,7 @@ class MessageOut(BaseModel):
 class TicketOut(BaseModel):
     id: UUID
     ticket_no: str
+    requester_id: UUID
     subject: str
     question: str
     status: str

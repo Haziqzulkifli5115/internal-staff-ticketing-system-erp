@@ -210,13 +210,18 @@ def refresh(refresh_token: str | None, client: Client) -> Session:
     error: AuthError | None = None
     with system_db() as conn:
         old = conn.execute(
-            """SELECT id, user_id, revoked_at, expires_at > now() AS live FROM user_sessions
-               WHERE refresh_token_hash = %s FOR UPDATE""", (hash_token(refresh_token),)).fetchone()
+            """SELECT id, user_id, revoked_at, expires_at > now() AS live,
+                      revoked_at > now() - interval '30 seconds' AS just_rotated
+               FROM user_sessions WHERE refresh_token_hash = %s FOR UPDATE""", (hash_token(refresh_token),)).fetchone()
         user = None
         if old is not None:
             user = conn.execute(f"""SELECT {USER_FIELDS} FROM users u JOIN departments d ON d.id = u.department_id
                                     WHERE u.id = %s""", (old["user_id"],)).fetchone()
         if old is None:
+            error = AuthError(status.HTTP_401_UNAUTHORIZED, "Please log in.")
+        elif old["revoked_at"] is not None and old["just_rotated"]:
+            # Two tabs (or React's double start-up in development) refreshed at the same moment.
+            # A race, not theft: refuse this one quietly; the browser already has the new cookie.
             error = AuthError(status.HTTP_401_UNAUTHORIZED, "Please log in.")
         elif old["revoked_at"] is not None:
             conn.execute("UPDATE user_sessions SET revoked_at = now() WHERE user_id = %s AND revoked_at IS NULL",
