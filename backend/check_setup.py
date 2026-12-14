@@ -81,6 +81,8 @@ def main() -> int:
     weak = [n for n, v in (("DB_PASSWORD", s.db_password), ("APP_DB_PASSWORD", s.app_db_password),
                            ("REDIS_PASSWORD", s.redis_password))
             if len(v.get_secret_value()) < 12]
+    if len(s.jwt_secret.get_secret_value()) < 32:
+        weak.append("JWT_SECRET (at least 32 characters)")
     report(not weak, "Settings", "loaded" if not weak else f"use a longer random value for {', '.join(weak)}")
 
     # 2. PostgreSQL + extensions

@@ -1,0 +1,30 @@
+# Throwaway mailbox services. Matters when ALLOWED_EMAIL_DOMAINS is empty (any domain allowed).
+# Extend from https://github.com/disposable-email-domains/disposable-email-domains for production.
+mailinator.com
+guerrillamail.com
+guerrillamail.net
+sharklasers.com
+10minutemail.com
+10minutemail.net
+temp-mail.org
+tempmail.com
+tempmail.net
+throwawaymail.com
+yopmail.com
+yopmail.net
+trashmail.com
+getnada.com
+maildrop.cc
+dispostable.com
+fakeinbox.com
+mintemail.com
+mohmal.com
+emailondeck.com
+mailnesia.com
+spamgourmet.com
+tempr.email
+discard.email
+mytemp.email
+burnermail.io
+moakt.com
+tmail.ws

@@ -13,7 +13,7 @@ Final capstone project, Haziq bin Zulkifli. Test data only: every company, name 
 | 1 | Project setup: folder, Git, `.env`, Docker (PostgreSQL + pgvector, Redis, Mailpit), backend health check | Done |
 | 2 | ERPNext in Docker with mock car parts data | Done |
 | 3 | Database tables: users, roles, departments, documents, tickets, audit log | Done |
-| 4 | Accounts: sign-up with e-mail check, login, roles and permissions | |
+| 4 | Accounts: sign-up with e-mail check, login, roles and permissions | Done |
 | 5 | Document upload and search (RAG with pgvector, sensitivity levels) | |
 | 6 | LangGraph agent: classify, prioritise, search documents and ERP, answer or escalate | |
 | 7 | Next.js frontend: staff, department rep, department head and admin screens | |
@@ -35,6 +35,8 @@ PartsDesk/
 │   ├── app/               the API code
 │   ├── scripts/seed_erp.py  loads the mock data into ERPNext, creates the read-only login
 │   ├── scripts/migrate.py   creates/updates the database tables
+│   ├── scripts/create_admin.py  creates the first admin account
+│   ├── scripts/send_emails.py   retries e-mails that could not be sent
 │   ├── tests/             automated tests (python -m pytest)
 │   └── check_setup.py     checks that everything is reachable
 └── frontend/              Next.js frontend (added in Step 7)
@@ -210,6 +212,47 @@ permission table allows and that misuse is refused, then rolls everything back.
 
 `python scripts/migrate.py --status` shows what has and has not run, without changing anything.
 
+## Step 4: Accounts and login
+
+API endpoints, tried out at http://localhost:8000/docs (the screens come in Step 7).
+
+| Endpoint | What it does |
+|---|---|
+| `POST /auth/register` | Sign up. Company e-mail only (`ALLOWED_EMAIL_DOMAINS`), no throwaway mailboxes, strong password. Every new account is `staff` |
+| `GET /auth/verify-email?token=` | The link in the confirmation e-mail. The account cannot log in until this is done |
+| `POST /auth/resend-verification` | New confirmation link |
+| `POST /auth/login` | Returns an access token (15 minutes) and sets the refresh token as an httpOnly cookie |
+| `POST /auth/refresh` | New access token from the cookie. Each refresh token works once; reusing one ends every session of that user |
+| `POST /auth/logout` | Ends this session (`?everywhere=true`: all devices) |
+| `POST /auth/forgot-password`, `POST /auth/reset-password` | Reset by e-mail link (1 hour, works once). Logs out all devices |
+| `GET /auth/me` | Who is logged in |
+| `GET /admin/users`, `PATCH /admin/users/{id}`, `POST /admin/users/{id}/unlock` | Admin only: find users, set role, department, active; unlock |
+
+**Prepared for the worst:** passwords hashed with Argon2id; 5 wrong passwords lock the account for 15 minutes
+(and e-mail the owner); login, sign-up and e-mail endpoints are rate-limited per address and per e-mail in
+Redis; wrong e-mail and wrong password give the same answer, and sign-up / forgot-password answer the same
+whether the account exists, so nobody can find out who has an account; unknown fields, wrong types and
+oversized input are refused without echoing what was sent; only hashes of tokens are stored; logins, failures,
+lockouts, resets and role changes go to the audit log.
+
+### Run
+
+`.env` needs `JWT_SECRET` (random, 32+ characters) and the other Step 4 settings from `.env.example`.
+
+```powershell
+python -m pip install -r requirements.txt
+python check_setup.py
+python -m pytest -v
+python scripts/create_admin.py
+uvicorn app.main:app --reload --port 8000
+```
+
+`create_admin.py` creates your own admin account (use an `@tekmotif.test` address). Then in
+http://localhost:8000/docs: `POST /auth/login`, copy `access_token`, click **Authorize** and paste it.
+
+To try sign-up: `POST /auth/register`, open the e-mail in Mailpit (http://localhost:8025) and click the link.
+For the reset link, copy the token from the e-mail into `POST /auth/reset-password` (the page comes in Step 7).
+
 ## Services and ports
 
 | Service | Address | Used for |
@@ -243,4 +286,8 @@ Ports are bound to 127.0.0.1 only, so other computers on the network cannot reac
 | `migrate.py`: `... failed and was rolled back` | Nothing from that file was kept. Send the error; fix the file and run again |
 | `migrate.py`: `WARNING: file changed after it was applied` | An applied migration was edited; the edit was not run. Put the change in a new numbered file |
 | `pytest`: `SKIPPED ... Database not reachable as partsdesk_app` | Run `python scripts/migrate.py` first (it creates that login) |
+| `Settings: ... jwt_secret Field required` | Add `JWT_SECRET` to `.env` (random, 32+ characters) |
+| `429 Too many attempts` while testing | Wait 15 minutes, or clear the counters: `docker compose exec redis sh -c "redis-cli --scan --pattern 'rl:*' \| xargs -r redis-cli del"` |
+| Login says incorrect, but the password is right | The account may be locked (5 wrong tries, 15 minutes). An admin can `POST /admin/users/{id}/unlock` |
+| Confirmation e-mail never arrives | Check Mailpit (http://localhost:8025). If the mail server was down, run `python scripts/send_emails.py` |
 | `[FAIL] App login: ... password authentication failed` | `APP_DB_PASSWORD` changed in `.env`: run `python scripts/migrate.py` again, it updates the password |

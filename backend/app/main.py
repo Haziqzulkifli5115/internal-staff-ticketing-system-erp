@@ -1,11 +1,25 @@
-"""PartsDesk API. Step 1: only a health check that shows whether the database and Redis are reachable."""
+"""PartsDesk API.
 
+Run from the backend folder:  uvicorn app.main:app --reload --port 8000
+API documentation:            http://localhost:8000/docs
+"""
+
+import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Response
+from fastapi import FastAPI, Request, Response, status
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
+from app.admin.router import router as admin_router
+from app.auth.router import router as auth_router
+from app.auth.service import AuthError
 from app.cache import get_redis
+from app.config import get_settings
 from app.db import close_pool, get_pool, open_pool
+
+log = logging.getLogger("partsdesk")
 
 REQUIRED_EXTENSIONS = ["vector", "citext", "pgcrypto"]
 
@@ -17,7 +31,41 @@ async def lifespan(_: FastAPI):
     close_pool()
 
 
-app = FastAPI(title="PartsDesk API", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="PartsDesk API", version="0.4.0", lifespan=lifespan,
+              description="Internal staff ticketing with AI for Tekmotif Auto Components (test data).")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[get_settings().frontend_url, "http://localhost:3000"],
+    allow_credentials=True,  # the refresh cookie
+    allow_methods=["GET", "POST", "PATCH", "DELETE"],
+    allow_headers=["Authorization", "Content-Type"],
+)
+
+app.include_router(auth_router)
+app.include_router(admin_router)
+
+
+@app.exception_handler(AuthError)
+def auth_error(_: Request, error: AuthError) -> JSONResponse:
+    return JSONResponse({"detail": error.message}, status_code=error.status_code)
+
+
+@app.exception_handler(RequestValidationError)
+def bad_input(_: Request, error: RequestValidationError) -> JSONResponse:
+    """Say which field is wrong, but never echo what was sent: it could be a password or an attack string."""
+    problems = [{"field": ".".join(str(p) for p in e.get("loc", [])[1:]) or "body", "problem": e.get("msg", "invalid")}
+                for e in error.errors()]
+    return JSONResponse({"detail": "Some of the input is not valid.", "problems": problems},
+                        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY)
+
+
+@app.exception_handler(Exception)
+def unexpected(request: Request, error: Exception) -> JSONResponse:
+    """Log the details for us; show the user nothing that helps an attacker."""
+    log.exception("Unhandled error on %s %s", request.method, request.url.path)
+    return JSONResponse({"detail": "Something went wrong on our side. Please try again."},
+                        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 def check_database() -> dict:

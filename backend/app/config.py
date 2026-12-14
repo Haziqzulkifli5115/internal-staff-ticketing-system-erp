@@ -38,9 +38,29 @@ class Settings(BaseSettings):
     smtp_password: SecretStr = SecretStr("")
     smtp_from: str = "partsdesk@tekmotif.test"
 
+    # Login and accounts (Step 4)
+    jwt_secret: SecretStr
+    access_token_minutes: int = 15
+    refresh_token_days: int = 14
+    allowed_email_domains: str = "tekmotif.test"   # comma-separated; empty = any domain
+    email_check_mx: bool = False                   # check the domain can receive mail (needs internet)
+    password_breach_check: bool = False            # check passwords against known leaks (needs internet)
+    login_max_failures: int = 5
+    lockout_minutes: int = 15
+    frontend_url: str = "http://localhost:8000"    # where e-mail links point; the Next.js site from Step 7
+    cookie_secure: bool = False                    # true when served over HTTPS
+
     erp_url: str = "http://localhost:8090"
     erp_api_key: str = ""
     erp_api_secret: SecretStr = SecretStr("")
+
+    @property
+    def allowed_domains(self) -> set[str]:
+        return {d.strip().lower() for d in self.allowed_email_domains.split(",") if d.strip()}
+
+    @property
+    def is_production(self) -> bool:
+        return self.app_env.lower() == "production"
 
     def _conninfo(self, user: str, password: SecretStr, name: str) -> str:
         return make_conninfo(
