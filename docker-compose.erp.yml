@@ -1,0 +1,152 @@
+# ERPNext v16: the company's ERP (Tekmotif Auto Components, test data).
+# Based on the official frappe_docker demo file (pwd.yml), with passwords from .env and its own port.
+#
+# Start:  docker compose -f docker-compose.erp.yml up -d
+# Stop:   docker compose -f docker-compose.erp.yml stop        (keeps the data)
+# Reset:  docker compose -f docker-compose.erp.yml down -v     (deletes all ERP data)
+#
+# The first start takes 3-5 minutes: the create-site container builds the ERPNext site.
+# Follow it with:  docker compose -f docker-compose.erp.yml logs -f create-site
+# Then open http://localhost:8090 and log in as Administrator with ERP_ADMIN_PASSWORD from .env.
+
+name: partsdesk-erp
+
+x-erpnext: &erpnext
+  image: frappe/erpnext:${ERP_IMAGE_TAG:-v16}
+  platform: linux/amd64
+  volumes:
+    - sites:/home/frappe/frappe-bench/sites
+    - logs:/home/frappe/frappe-bench/logs
+  restart: unless-stopped
+
+services:
+  backend:
+    <<: *erpnext
+
+  configurator:
+    <<: *erpnext
+    restart: "no"
+    entrypoint: ["bash", "-c"]
+    command:
+      - >
+        ls -1 apps > sites/apps.txt;
+        bench set-config -g db_host $$DB_HOST;
+        bench set-config -gp db_port $$DB_PORT;
+        bench set-config -g redis_cache "redis://$$REDIS_CACHE";
+        bench set-config -g redis_queue "redis://$$REDIS_QUEUE";
+        bench set-config -g redis_socketio "redis://$$REDIS_QUEUE";
+        bench set-config -gp socketio_port $$SOCKETIO_PORT;
+    environment:
+      DB_HOST: db
+      DB_PORT: "3306"
+      REDIS_CACHE: redis-cache:6379
+      REDIS_QUEUE: redis-queue:6379
+      SOCKETIO_PORT: "9000"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis-cache:
+        condition: service_started
+      redis-queue:
+        condition: service_started
+
+  create-site:
+    <<: *erpnext
+    restart: "no"
+    entrypoint: ["bash", "-c"]
+    command:
+      - >
+        wait-for-it -t 120 db:3306;
+        wait-for-it -t 120 redis-cache:6379;
+        wait-for-it -t 120 redis-queue:6379;
+        export start=`date +%s`;
+        until [[ -n `grep -hs ^ sites/common_site_config.json | jq -r ".db_host // empty"` ]] &&
+          [[ -n `grep -hs ^ sites/common_site_config.json | jq -r ".redis_cache // empty"` ]] &&
+          [[ -n `grep -hs ^ sites/common_site_config.json | jq -r ".redis_queue // empty"` ]];
+        do
+          echo "Waiting for sites/common_site_config.json to be created";
+          sleep 5;
+          if (( `date +%s`-start > 120 )); then
+            echo "could not find sites/common_site_config.json with required keys";
+            exit 1;
+          fi
+        done;
+        echo "sites/common_site_config.json found";
+        if [ -d sites/frontend ]; then echo "Site already exists, nothing to do"; exit 0; fi;
+        bench new-site --mariadb-user-host-login-scope='%'
+        --admin-password="$$ADMIN_PASSWORD"
+        --db-root-username=root --db-root-password="$$DB_ROOT_PASSWORD"
+        --install-app erpnext --set-default frontend;
+    environment:
+      ADMIN_PASSWORD: ${ERP_ADMIN_PASSWORD:?Set ERP_ADMIN_PASSWORD in .env}
+      DB_ROOT_PASSWORD: ${ERP_DB_ROOT_PASSWORD:?Set ERP_DB_ROOT_PASSWORD in .env}
+
+  db:
+    # 11.8 LTS: ERPNext v16 connects with TLS, and MariaDB 11.4+ sets up TLS by itself (10.6 does not).
+    image: mariadb:11.8
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      # 11.8 turns this on by default; Frappe expects the older behaviour
+      - --innodb-snapshot-isolation=OFF
+    environment:
+      MARIADB_ROOT_PASSWORD: ${ERP_DB_ROOT_PASSWORD:?Set ERP_DB_ROOT_PASSWORD in .env}
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    volumes:
+      - erp-db:/var/lib/mysql
+    restart: unless-stopped
+
+  frontend:
+    <<: *erpnext
+    command: ["nginx-entrypoint.sh"]
+    environment:
+      BACKEND: backend:8000
+      FRAPPE_SITE_NAME_HEADER: frontend
+      SOCKETIO: websocket:9000
+      UPSTREAM_REAL_IP_ADDRESS: 127.0.0.1
+      UPSTREAM_REAL_IP_HEADER: X-Forwarded-For
+      UPSTREAM_REAL_IP_RECURSIVE: "off"
+      PROXY_READ_TIMEOUT: 120
+      CLIENT_MAX_BODY_SIZE: 50m
+    ports:
+      # 8090 so it does not clash with Capstone1 (8080) or freight-forwarder (8081, 8082)
+      - "127.0.0.1:${ERP_PORT:-8090}:8080"
+    depends_on:
+      - backend
+      - websocket
+
+  queue-long:
+    <<: *erpnext
+    command: ["bench", "worker", "--queue", "long,default,short"]
+
+  queue-short:
+    <<: *erpnext
+    command: ["bench", "worker", "--queue", "short,default"]
+
+  scheduler:
+    <<: *erpnext
+    command: ["bench", "schedule"]
+
+  websocket:
+    <<: *erpnext
+    command: ["node", "/home/frappe/frappe-bench/apps/frappe/socketio.js"]
+
+  redis-queue:
+    image: redis:6.2-alpine
+    volumes:
+      - erp-redis-queue:/data
+    restart: unless-stopped
+
+  redis-cache:
+    image: redis:6.2-alpine
+    restart: unless-stopped
+
+volumes:
+  erp-db:
+  erp-redis-queue:
+  sites:
+  logs:

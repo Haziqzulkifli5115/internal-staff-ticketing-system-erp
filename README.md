@@ -11,7 +11,7 @@ Final capstone project, Haziq bin Zulkifli. Test data only: every company, name 
 | Step | What | Status |
 |---|---|---|
 | 1 | Project setup: folder, Git, `.env`, Docker (PostgreSQL + pgvector, Redis, Mailpit), backend health check | Done |
-| 2 | ERPNext in Docker with mock car parts data | |
+| 2 | ERPNext in Docker with mock car parts data | Done |
 | 3 | Database tables: users, roles, departments, documents, tickets, audit log | |
 | 4 | Accounts: sign-up with e-mail check, login, roles and permissions | |
 | 5 | Document upload and search (RAG with pgvector, sensitivity levels) | |
@@ -24,11 +24,14 @@ Final capstone project, Haziq bin Zulkifli. Test data only: every company, name 
 
 ```
 PartsDesk/
-├── docker-compose.yml     services that run in Docker
+├── docker-compose.yml     PartsDesk services in Docker (database, Redis, Mailpit)
+├── docker-compose.erp.yml ERPNext, the company's ERP (Step 2)
 ├── .env.example           settings template (copy to .env)
 ├── db/init/               SQL run once when the database is first created
+├── data/erp/              mock ERP data for Tekmotif (suppliers, parts, BOMs, orders)
 ├── backend/               FastAPI backend (Python)
 │   ├── app/               the API code
+│   ├── scripts/seed_erp.py  loads the mock data into ERPNext, creates the read-only login
 │   └── check_setup.py     checks that everything is reachable
 └── frontend/              Next.js frontend (added in Step 7)
 ```
@@ -92,6 +95,88 @@ uvicorn app.main:app --reload --port 8000
 
 Open http://localhost:8000/health. It should show `"status": "ok"`. The API docs are at http://localhost:8000/docs.
 
+## Step 2: ERPNext (the company's ERP)
+
+ERPNext v16 runs in its own Docker project (`partsdesk-erp`) on http://localhost:8090. It needs about 3 to 4 GB of
+memory: stop other Docker projects you are not using (`docker compose stop` in their folders).
+
+### 1. Passwords
+
+`.env` needs `ERP_ADMIN_PASSWORD` and `ERP_DB_ROOT_PASSWORD` (random secrets, same command as before). Use the
+admin password to log in to the ERPNext web page as `Administrator`.
+
+### 2. Start ERPNext
+
+From the PartsDesk folder:
+
+```powershell
+docker compose -f docker-compose.erp.yml up -d
+docker compose -f docker-compose.erp.yml logs -f create-site
+```
+
+The first start downloads the images and builds the site: 3 to 5 minutes. Wait for the `create-site` log to end
+(it stops by itself; press Ctrl+C to leave the log), then open http://localhost:8090.
+
+### 3. Setup wizard (once, in the browser)
+
+Log in as `Administrator` with `ERP_ADMIN_PASSWORD`, then fill in the wizard:
+
+| Field | Value |
+|---|---|
+| Language | English |
+| Country | Malaysia |
+| Time zone | Asia/Kuala_Lumpur |
+| Currency | MYR |
+| Company name | Tekmotif Auto Components Sdn Bhd (test) |
+| Abbreviation | TAC |
+| Chart of accounts | Standard |
+| Financial year | 1 January to 31 December of this year |
+| Your name, e-mail, password (if asked) | Your own details; this is your personal ERPNext login |
+| Demo data (if offered) | No |
+
+### 4. Load the mock data
+
+```powershell
+cd backend
+.venv\Scripts\activate
+python -m pip install -r requirements.txt
+python scripts/seed_erp.py
+python check_setup.py
+```
+
+`seed_erp.py` loads the data in `data/erp/tekmotif_erp_data.json`:
+
+| What | Count | Examples |
+|---|---|---|
+| Suppliers | 6 | Lembah Steel, Kinta Aluminium, Fastenex Hardware |
+| Customers (carmakers) | 3 | Nusantara Motors, Borneo Auto Assembly |
+| Raw materials | 13 | cold-rolled steel 3.0 mm, ADC12 aluminium ingot, PP resin, M8/M10 bolts, rubber bushings |
+| Finished parts, each with a BOM | 6 | brake caliper bracket FG-BR-220, engine mount bracket FG-EB-110, gearbox housing cover FG-HS-410 |
+| Prices | 32 | standard buying, per-supplier buying, standard selling |
+| Opening stock | 19 lines | in Stores and Finished Goods |
+| Purchase orders | 8 | some overdue, some partly received, some due next week |
+| Sales orders | 5 | deliveries due in the next 4 weeks |
+| Work orders | 4 | production planned over the next days |
+
+Dates are relative to the day you run the script, so the data always looks current. A few situations are built in on
+purpose, for the AI to find later: M10 bolts are short for the engine mount work order and their purchase order is
+overdue; PA66 resin is low; the ADC12 aluminium order arrived only 60%.
+
+It then creates the role **PartsDesk Read Only** (read access only, on the document types PartsDesk needs), the user
+`partsdesk.api@tekmotif.test`, and an API key, which it writes into `.env` as `ERP_API_KEY` and `ERP_API_SECRET`.
+`check_setup.py` then confirms that this login can read items and **cannot** change them.
+
+The script is safe to run again: anything already there is skipped.
+
+### ERPNext commands
+
+| What | Command (PartsDesk folder) |
+|---|---|
+| Status | `docker compose -f docker-compose.erp.yml ps` |
+| Stop (keeps data) | `docker compose -f docker-compose.erp.yml stop` |
+| Start again | `docker compose -f docker-compose.erp.yml up -d` |
+| Delete everything and start over | `docker compose -f docker-compose.erp.yml down -v` |
+
 ## Services and ports
 
 | Service | Address | Used for |
@@ -100,6 +185,7 @@ Open http://localhost:8000/health. It should show `"status": "ok"`. The API docs
 | Redis | 127.0.0.1:6380 | Cache, rate limits, job queue |
 | Mailpit | http://localhost:8025 (inbox), 127.0.0.1:1025 (SMTP) | Catches all e-mails in development |
 | Backend API | http://localhost:8000 | FastAPI |
+| ERPNext | http://localhost:8090 | The company's ERP (Step 2) |
 
 Ports are bound to 127.0.0.1 only, so other computers on the network cannot reach them.
 
@@ -113,3 +199,10 @@ Ports are bound to 127.0.0.1 only, so other computers on the network cannot reac
 | `port is already allocated`, or password errors while another project runs | Another project uses that port (Langfuse uses 5433 and 6379, which is why PartsDesk uses 5440 and 6380). See who: `docker ps --format "table {{.Names}}\t{{.Ports}}"`. Change `DB_PORT` or `REDIS_PORT` in `.env`, then `docker compose up -d` |
 | `ModuleNotFoundError: No module named 'app'` | Run the commands from inside the `backend` folder |
 | `docker: command not found` or pipe errors | Start Docker Desktop and wait until it says it is running |
+| ERPNext page shows `502 Bad Gateway` or does not load | The site is still being created. Wait, and watch `docker compose -f docker-compose.erp.yml logs -f create-site` |
+| `create-site` log ends with an error, or the login page never appears | Reset ERPNext: `docker compose -f docker-compose.erp.yml down -v`, then `up -d` again |
+| ERPNext containers keep restarting, or the PC is very slow | Not enough memory. Stop other Docker projects, or raise memory in Docker Desktop (Settings, Resources) |
+| `seed_erp.py`: `No company found` | Finish the setup wizard in the browser first |
+| `seed_erp.py`: `Login as Administrator failed` | `ERP_ADMIN_PASSWORD` in `.env` differs from the one the site was created with; the site keeps the first one |
+| `seed_erp.py`: `ERPNext refused a step: ...` | The message says which document and why. Fix it (or tell me the message) and run the script again |
+| `[FAIL] ERPNext login: HTTP 401` | The API key changed. Run `python scripts/seed_erp.py` again; it writes a new key to `.env` |

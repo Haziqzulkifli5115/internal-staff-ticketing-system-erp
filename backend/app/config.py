@@ -34,6 +34,10 @@ class Settings(BaseSettings):
     smtp_password: SecretStr = SecretStr("")
     smtp_from: str = "partsdesk@tekmotif.test"
 
+    erp_url: str = "http://localhost:8090"
+    erp_api_key: str = ""
+    erp_api_secret: SecretStr = SecretStr("")
+
     @property
     def db_conninfo(self) -> str:
         return make_conninfo(

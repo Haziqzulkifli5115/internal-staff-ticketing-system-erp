@@ -1,0 +1,75 @@
+{
+  "_about": "Mock ERP data for Tekmotif Auto Components Sdn Bhd, a made-up Malaysian car parts maker. Every name, price and order is invented for testing. Dates are written as days from today (negative = in the past), so the data always looks current. Prices are in MYR.",
+
+  "suppliers": [
+    {"name": "Lembah Steel Sdn Bhd (test)", "group": "Raw Material", "supplies": "Cold-rolled and hot-rolled steel sheet and plate"},
+    {"name": "Kinta Aluminium Industries (test)", "group": "Raw Material", "supplies": "Aluminium bar and die-cast ingot"},
+    {"name": "Pantai Polymer Supplies (test)", "group": "Raw Material", "supplies": "Engineering plastic resins"},
+    {"name": "Fastenex Hardware Sdn Bhd (test)", "group": "Hardware", "supplies": "Bolts and nuts"},
+    {"name": "Seri Rubber Products (test)", "group": "Raw Material", "supplies": "Rubber bushings"},
+    {"name": "Selatan Coatings Sdn Bhd (test)", "group": "Raw Material", "supplies": "Powder coat and zinc plating chemicals"}
+  ],
+
+  "customers": [
+    {"name": "Nusantara Motors Sdn Bhd (test)"},
+    {"name": "Borneo Auto Assembly Sdn Bhd (test)"},
+    {"name": "Semenanjung Commercial Vehicles (test)"}
+  ],
+
+  "raw_materials": [
+    {"code": "RM-STL-CR20", "name": "Cold-rolled steel sheet 2.0 mm", "uom": "Kg", "rate": 4.20, "supplier": "Lembah Steel Sdn Bhd (test)", "stock": 1800},
+    {"code": "RM-STL-CR30", "name": "Cold-rolled steel sheet 3.0 mm", "uom": "Kg", "rate": 4.10, "supplier": "Lembah Steel Sdn Bhd (test)", "stock": 2600},
+    {"code": "RM-STL-HR40", "name": "Hot-rolled steel plate 4.0 mm", "uom": "Kg", "rate": 3.60, "supplier": "Lembah Steel Sdn Bhd (test)", "stock": 950},
+    {"code": "RM-ALU-6061", "name": "Aluminium bar 6061-T6", "uom": "Kg", "rate": 14.50, "supplier": "Kinta Aluminium Industries (test)", "stock": 420},
+    {"code": "RM-ALU-ADC12", "name": "Aluminium die-cast ingot ADC12", "uom": "Kg", "rate": 11.80, "supplier": "Kinta Aluminium Industries (test)", "stock": 1250},
+    {"code": "RM-RES-PP30", "name": "PP resin 30% glass filled", "uom": "Kg", "rate": 9.40, "supplier": "Pantai Polymer Supplies (test)", "stock": 680},
+    {"code": "RM-RES-PA66", "name": "Nylon PA66 resin", "uom": "Kg", "rate": 15.20, "supplier": "Pantai Polymer Supplies (test)", "stock": 140},
+    {"code": "RM-FST-M8B", "name": "Hex bolt M8x25 grade 8.8 zinc", "uom": "Nos", "rate": 0.18, "supplier": "Fastenex Hardware Sdn Bhd (test)", "stock": 24000},
+    {"code": "RM-FST-M8N", "name": "Flange nut M8 zinc", "uom": "Nos", "rate": 0.09, "supplier": "Fastenex Hardware Sdn Bhd (test)", "stock": 18000},
+    {"code": "RM-FST-M10B", "name": "Hex bolt M10x30 grade 10.9", "uom": "Nos", "rate": 0.32, "supplier": "Fastenex Hardware Sdn Bhd (test)", "stock": 900},
+    {"code": "RM-RBR-BSH30", "name": "Rubber bushing 30 mm", "uom": "Nos", "rate": 1.85, "supplier": "Seri Rubber Products (test)", "stock": 600},
+    {"code": "RM-CHM-PWD", "name": "Black powder coat", "uom": "Kg", "rate": 22.00, "supplier": "Selatan Coatings Sdn Bhd (test)", "stock": 160},
+    {"code": "RM-CHM-ZNC", "name": "Zinc plating solution", "uom": "Kg", "rate": 18.50, "supplier": "Selatan Coatings Sdn Bhd (test)", "stock": 75}
+  ],
+
+  "finished_goods": [
+    {"code": "FG-BR-220", "name": "Brake caliper mounting bracket", "price": 28.50, "stock": 1200,
+     "bom": [["RM-STL-CR30", 1.4], ["RM-FST-M8B", 2], ["RM-CHM-PWD", 0.05]]},
+    {"code": "FG-EB-110", "name": "Engine mount bracket", "price": 46.00, "stock": 350,
+     "bom": [["RM-STL-HR40", 2.1], ["RM-RBR-BSH30", 2], ["RM-FST-M10B", 3], ["RM-CHM-PWD", 0.06]]},
+    {"code": "FG-SB-305", "name": "Suspension control arm bracket", "price": 22.00, "stock": 2100,
+     "bom": [["RM-STL-CR20", 1.1], ["RM-FST-M8B", 4], ["RM-FST-M8N", 4], ["RM-CHM-ZNC", 0.03]]},
+    {"code": "FG-HS-410", "name": "Aluminium gearbox housing cover", "price": 118.00, "stock": 140,
+     "bom": [["RM-ALU-ADC12", 3.2], ["RM-FST-M8B", 6]]},
+    {"code": "FG-AH-520", "name": "Air intake housing", "price": 34.50, "stock": 800,
+     "bom": [["RM-RES-PP30", 0.9], ["RM-RES-PA66", 0.15], ["RM-FST-M8B", 2]]},
+    {"code": "FG-BP-630", "name": "Battery tray", "price": 39.00, "stock": 260,
+     "bom": [["RM-RES-PP30", 1.6], ["RM-FST-M8B", 4], ["RM-FST-M8N", 4]]}
+  ],
+
+  "purchase_orders": [
+    {"supplier": "Lembah Steel Sdn Bhd (test)", "ordered": -21, "due": -7, "items": [["RM-STL-CR30", 3000, 4.10]], "received": 1.0},
+    {"supplier": "Lembah Steel Sdn Bhd (test)", "ordered": -6, "due": 5, "items": [["RM-STL-HR40", 2000, 3.55], ["RM-STL-CR20", 1500, 4.20]]},
+    {"supplier": "Kinta Aluminium Industries (test)", "ordered": -12, "due": -2, "items": [["RM-ALU-ADC12", 1500, 11.80]], "received": 0.6},
+    {"supplier": "Pantai Polymer Supplies (test)", "ordered": -9, "due": 3, "items": [["RM-RES-PP30", 1200, 9.40], ["RM-RES-PA66", 400, 15.20]]},
+    {"supplier": "Fastenex Hardware Sdn Bhd (test)", "ordered": -15, "due": -4, "items": [["RM-FST-M10B", 5000, 0.31]]},
+    {"supplier": "Fastenex Hardware Sdn Bhd (test)", "ordered": -2, "due": 12, "items": [["RM-FST-M8B", 30000, 0.18], ["RM-FST-M8N", 20000, 0.09]]},
+    {"supplier": "Seri Rubber Products (test)", "ordered": -4, "due": 9, "items": [["RM-RBR-BSH30", 1500, 1.80]]},
+    {"supplier": "Selatan Coatings Sdn Bhd (test)", "ordered": -1, "due": 14, "items": [["RM-CHM-PWD", 200, 22.00], ["RM-CHM-ZNC", 120, 18.50]]}
+  ],
+
+  "sales_orders": [
+    {"customer": "Nusantara Motors Sdn Bhd (test)", "ordered": -10, "due": 6, "items": [["FG-BR-220", 2400, 28.50], ["FG-SB-305", 3000, 22.00]]},
+    {"customer": "Nusantara Motors Sdn Bhd (test)", "ordered": -3, "due": 20, "items": [["FG-AH-520", 1500, 34.50]]},
+    {"customer": "Borneo Auto Assembly Sdn Bhd (test)", "ordered": -8, "due": 4, "items": [["FG-EB-110", 600, 46.00], ["FG-BP-630", 500, 39.00]]},
+    {"customer": "Borneo Auto Assembly Sdn Bhd (test)", "ordered": -1, "due": 25, "items": [["FG-HS-410", 300, 118.00]]},
+    {"customer": "Semenanjung Commercial Vehicles (test)", "ordered": -5, "due": 10, "items": [["FG-BR-220", 800, 29.00], ["FG-EB-110", 200, 47.50]]}
+  ],
+
+  "work_orders": [
+    {"item": "FG-BR-220", "qty": 1500, "start": 1},
+    {"item": "FG-EB-110", "qty": 450, "start": 2},
+    {"item": "FG-SB-305", "qty": 1000, "start": 3},
+    {"item": "FG-HS-410", "qty": 200, "start": 5}
+  ]
+}
