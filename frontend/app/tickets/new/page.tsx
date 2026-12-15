@@ -44,14 +44,14 @@ export default function NewTicketPage() {
           If it cannot, or the question is urgent or confidential, it passes it to the right department.
         </p>
         <ErrorBox error={error} />
-        <label>Subject
+        <label>Subject: the part, product or topic
           <input required minLength={3} maxLength={200} value={subject} onChange={(e) => setSubject(e.target.value)}
-                 placeholder="e.g. When do the M10 bolts arrive?" />
+                 placeholder="e.g. M10 hex bolt (RM-FST-M10B), Brake caliper bracket FG-BR-220, Annual leave" />
         </label>
         <label>Your question
           <textarea required minLength={5} maxLength={5000} rows={7} value={question}
                     onChange={(e) => setQuestion(e.target.value)}
-                    placeholder="Give part numbers (e.g. FG-EB-110, RM-FST-M10B) or order numbers if you have them." />
+                    placeholder={"e.g. When is the next delivery of these bolts from Fastenex, and how many do we have in stock now?\n\nAdd order numbers or other details if you have them."} />
         </label>
         <div className="hint">{question.length} / 5000</div>
         <label>Which department, if you know (optional)

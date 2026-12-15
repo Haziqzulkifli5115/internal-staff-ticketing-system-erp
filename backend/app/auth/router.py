@@ -7,7 +7,7 @@ from app.auth.deps import CurrentUser, client_of, current_user
 from app.auth.schemas import (DepartmentOut, EmailIn, LoginIn, MessageOut, RegisterIn, ResetPasswordIn, TokenIn,
                               TokenOut, UserOut)
 from app.config import get_settings
-from app.mailer import send_pending_quietly
+from app import jobs
 from app.security.email_rules import normalize_email
 from app.security.rate_limit import enforce
 
@@ -38,7 +38,7 @@ def register(body: RegisterIn, request: Request, background: BackgroundTasks):
     client = client_of(request)
     enforce(f"register:ip:{client.ip}", limit=10, window_seconds=3600)
     service.register(body.email, body.full_name, body.password, body.department_code, client)
-    background.add_task(send_pending_quietly)
+    jobs.emails_queued(background)
     return MessageOut(message=service.CHECK_INBOX)
 
 
@@ -48,7 +48,7 @@ def resend_verification(body: EmailIn, request: Request, background: BackgroundT
     enforce(f"mail:ip:{client.ip}", limit=10, window_seconds=3600)
     enforce(f"mail:email:{normalize_email(body.email)}", limit=3, window_seconds=3600)
     service.resend_verification(body.email, client)
-    background.add_task(send_pending_quietly)
+    jobs.emails_queued(background)
     return MessageOut(message=service.CHECK_INBOX)
 
 
@@ -71,7 +71,7 @@ def login(body: LoginIn, request: Request, response: Response, background: Backg
     client = client_of(request)
     enforce(f"login:ip:{client.ip}", limit=30, window_seconds=900)
     enforce(f"login:email:{normalize_email(body.email)}", limit=10, window_seconds=900)
-    background.add_task(send_pending_quietly)  # e.g. the "account locked" e-mail
+    jobs.emails_queued(background)  # e.g. the "account locked" e-mail
     return _session_out(response, service.login(body.email, body.password, client))
 
 
@@ -96,7 +96,7 @@ def forgot_password(body: EmailIn, request: Request, background: BackgroundTasks
     enforce(f"mail:ip:{client.ip}", limit=10, window_seconds=3600)
     enforce(f"mail:email:{normalize_email(body.email)}", limit=3, window_seconds=3600)
     service.forgot_password(body.email, client)
-    background.add_task(send_pending_quietly)
+    jobs.emails_queued(background)
     return MessageOut(message=service.CHECK_INBOX)
 
 
@@ -105,7 +105,7 @@ def reset_password(body: ResetPasswordIn, request: Request, background: Backgrou
     client = client_of(request)
     enforce(f"token:ip:{client.ip}", limit=30, window_seconds=900)
     service.reset_password(body.token, body.new_password, client)
-    background.add_task(send_pending_quietly)
+    jobs.emails_queued(background)
     return MessageOut(message="Password changed. Log in with your new password.")
 
 

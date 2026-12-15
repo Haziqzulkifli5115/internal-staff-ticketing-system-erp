@@ -58,7 +58,7 @@ def notify_requester(conn: Connection, ticket_id: UUID, text: str) -> None:
 def check_overdue() -> int:
     """Tickets past their response deadline climb one level: department head, then management.
 
-    Run every few minutes (scripts/check_sla.py; a scheduled worker in Step 8).
+    Run every minute by the worker (scripts/worker.py), or by hand: scripts/check_sla.py.
     """
     count = 0
     with system_db() as conn:

@@ -12,6 +12,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app import jobs
+from app.admin.erp import router as erp_admin_router
 from app.admin.router import router as admin_router
 from app.auth.router import router as auth_router
 from app.auth.service import AuthError
@@ -20,6 +22,7 @@ from app.tickets.router import router as tickets_router
 from app.cache import get_redis
 from app.config import get_settings
 from app.db import close_pool, get_pool, open_pool
+from app.security.middleware import BodyLimit, SecurityHeaders
 
 log = logging.getLogger("partsdesk")
 
@@ -33,19 +36,28 @@ async def lifespan(_: FastAPI):
     close_pool()
 
 
-app = FastAPI(title="PartsDesk API", version="0.6.0", lifespan=lifespan,
-              description="Internal staff ticketing with AI for Tekmotif Auto Components (test data).")
+_production = get_settings().is_production   # also refuses to start on unsafe production settings
+app = FastAPI(title="PartsDesk API", version="0.8.0", lifespan=lifespan,
+              description="Internal staff ticketing with AI for Tekmotif Auto Components (test data).",
+              # No public map of the API in production
+              docs_url=None if _production else "/docs", redoc_url=None if _production else "/redoc",
+              openapi_url=None if _production else "/openapi.json")
 
+# The middleware added LAST runs FIRST: security headers on every answer, then the size limit, then CORS.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[get_settings().frontend_url, "http://localhost:3000"],
+    # Only the PartsDesk web app may call the API from a browser (plus the dev server, outside production)
+    allow_origins=[get_settings().frontend_url] + ([] if _production else ["http://localhost:3000"]),
     allow_credentials=True,  # the refresh cookie
-    allow_methods=["GET", "POST", "PATCH", "DELETE"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["Authorization", "Content-Type"],
 )
+app.add_middleware(BodyLimit)
+app.add_middleware(SecurityHeaders)
 
 app.include_router(auth_router)
 app.include_router(admin_router)
+app.include_router(erp_admin_router)
 app.include_router(documents_router)
 app.include_router(tickets_router)
 
@@ -100,4 +112,6 @@ def health(response: Response) -> dict:
     checks = {"database": check_database(), "redis": check_redis()}
     healthy = all(c["ok"] for c in checks.values())
     response.status_code = 200 if healthy else 503
-    return {"status": "ok" if healthy else "degraded", "checks": checks}
+    # The worker is reported but does not make the API unhealthy: the API itself still works without it.
+    worker = "inline" if jobs.inline() else {True: "running", False: "not running", None: "unknown"}[jobs.worker_alive()]
+    return {"status": "ok" if healthy else "degraded", "checks": checks, "worker": worker}

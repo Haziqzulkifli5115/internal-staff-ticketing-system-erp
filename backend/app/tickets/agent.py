@@ -22,12 +22,15 @@ from uuid import UUID
 from langgraph.graph import END, START, StateGraph
 from psycopg.types.json import Jsonb
 
+from app.ai import budget
 from app.ai.llm import Draft, Triage, get_llm
 from app.audit import audit
 from app.config import get_settings
 from app.db import system_db
 from app.documents.extract import _INJECTION
 from app.documents.service import Hit, search
+from app.erp.base import ALL_TOOLS, TOOL_HELP, ERPUnavailable
+from app.erp.registry import get_erp
 from app.erp.tools import ErpResult, run_lookups
 from app.mailer import queue_email
 from app.tickets.service import department_people
@@ -73,10 +76,21 @@ def guard(state: TicketState) -> dict:
     return {"suspicious": bool(_INJECTION.search(text))}
 
 
+def _erp_tools_text() -> str:
+    """Only offer the AI the lookups this installation's ERP can answer."""
+    try:
+        tools = [t for t in ALL_TOOLS if t in get_erp().capabilities]
+    except ERPUnavailable:
+        tools = list(ALL_TOOLS)          # the lookup itself will report the ERP as unavailable
+    if not tools:
+        return "- none: no ERP is connected, so always return an empty list of ERP lookups"
+    return "\n".join(f"- {t}: {TOOL_HELP[t]}" for t in tools)
+
+
 def triage(state: TicketState) -> dict:
     departments = "\n".join(f"- {code}: {scope}" for code, scope in DEPARTMENT_SCOPE.items())
     try:
-        result = get_llm().triage(state["subject"], state["question"], departments)
+        result = get_llm().triage(state["subject"], state["question"], departments, _erp_tools_text())
     except Exception as error:
         log.warning("Triage failed for ticket %s: %s", state["ticket_id"], error)
         return {"triage": None, "triage_error": type(error).__name__}
@@ -147,6 +161,9 @@ def decide(state: TicketState) -> dict:
             reasons.append(f"it needs confidential information ({', '.join(state['erp'].denied)})")
         if state["erp"].unavailable:
             reasons.append("the ERP could not be reached for live data")
+        if state["erp"].not_connected:
+            reasons.append("it needs live ERP data that is not connected to PartsDesk "
+                           f"({', '.join(state['erp'].not_connected)})")
     if not reasons:
         known = {src["id"] for src in state.get("sources", [])}
         if d is None:
@@ -294,19 +311,26 @@ def process_ticket(ticket_id: UUID, department_hint: str | None = None) -> str |
     state: TicketState = {"ticket_id": row["id"], "requester_id": row["requester_id"], "requester_name": row["full_name"],
                           "role": row["role"], "dept_code": row["dept_code"], "subject": row["subject"],
                           "question": row["question"], "department_hint": department_hint}
+    over_limit = budget.take(row["requester_id"])
+    if over_limit:
+        return hand_to_people(state, over_limit)
     try:
         final = _graph.invoke(state)
         return final["decision"]
     except Exception:
         log.exception("Agent failed on ticket %s; sending it to people", ticket_id)
-        fallback = {**state, "triage": None, "triage_error": "agent error", "sources": [], "erp": ErpResult(),
-                    "reasons": ["the AI assistant had a technical problem"]}
-        try:
-            escalate(fallback)
-        except Exception:
-            log.exception("Even the fallback escalation failed for ticket %s", ticket_id)
-            _last_resort(ticket_id, department_hint)
-        return "escalate"
+        return hand_to_people(state, "the AI assistant had a technical problem")
+
+
+def hand_to_people(state: TicketState, reason: str) -> str:
+    """Send the ticket to a department without the AI (suggested department, or IT)."""
+    fallback = {**state, "triage": None, "triage_error": reason, "sources": [], "erp": ErpResult(), "reasons": [reason]}
+    try:
+        escalate(fallback)
+    except Exception:
+        log.exception("Even the fallback escalation failed for ticket %s", state["ticket_id"])
+        _last_resort(state["ticket_id"], state.get("department_hint"))
+    return "escalate"
 
 
 def _last_resort(ticket_id: UUID, department_hint: str | None) -> None:

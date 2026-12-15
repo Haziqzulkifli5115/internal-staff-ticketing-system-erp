@@ -25,3 +25,6 @@ uploads/
 .idea/
 .DS_Store
 Thumbs.db
+
+# CSV exports for the file import ERP connection (scripts/export_erp_csv.py)
+data/erp_import/

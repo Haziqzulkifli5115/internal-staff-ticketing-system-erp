@@ -26,7 +26,7 @@ def open_pool() -> ConnectionPool:
         _pool = ConnectionPool(
             get_settings().db_conninfo,
             min_size=1,
-            max_size=10,
+            max_size=get_settings().db_pool_size,
             kwargs={"row_factory": dict_row},
             open=False,
         )

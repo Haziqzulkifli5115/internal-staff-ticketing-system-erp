@@ -18,8 +18,8 @@ ErpTool = Literal["stock", "purchase_orders", "work_orders", "bom", "item_prices
 
 class ErpLookup(BaseModel):
     tool: ErpTool
-    item_code: str | None = Field(description="Item code such as RM-FST-M10B or FG-BR-220, if any")
-    document_no: str | None = Field(description="Purchase order number such as PUR-ORD-2026-00005, if any")
+    item_code: str | None = Field(description="Item code exactly as written in the question, if any")
+    document_no: str | None = Field(description="Purchase order number exactly as written, if any")
 
 
 class Triage(BaseModel):
@@ -50,10 +50,10 @@ class OpenAILLM:
         self._triage = model.with_structured_output(Triage, method="json_schema")
         self._draft = model.with_structured_output(Draft, method="json_schema")
 
-    def triage(self, subject: str, question: str, departments: str) -> Triage:
+    def triage(self, subject: str, question: str, departments: str, erp_tools: str) -> Triage:
         company = get_settings().company_name
         return self._triage.invoke([
-            ("system", prompts.TRIAGE_SYSTEM.format(company=company, departments=departments)),
+            ("system", prompts.TRIAGE_SYSTEM.format(company=company, departments=departments, erp_tools=erp_tools)),
             ("user", prompts.TRIAGE_USER.format(subject=subject, question=question)),
         ])
 
@@ -80,7 +80,7 @@ class FakeLLM:
     ITEM = re.compile(r"\b(?:RM|FG)-[A-Z0-9]+-[A-Z0-9]+\b")
     PO = re.compile(r"\bPUR-ORD-\d{4}-\d{5}\b")
 
-    def triage(self, subject: str, question: str, departments: str) -> Triage:
+    def triage(self, subject: str, question: str, departments: str, erp_tools: str = "") -> Triage:
         text = f"{subject} {question}"
         low = text.lower()
         if "explode" in low:   # lets tests simulate a model outage

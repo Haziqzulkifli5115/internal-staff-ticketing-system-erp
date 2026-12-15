@@ -11,7 +11,8 @@ from uuid import uuid4
 # Tests never call OpenAI or ERPNext: offline, free, repeatable (see app/ai and app/erp)
 os.environ["EMBED_PROVIDER"] = "fake"
 os.environ["LLM_PROVIDER"] = "fake"        # keyword rules instead of a paid model (app/ai/llm.py)
-os.environ["ERP_PROVIDER"] = "fake"        # mock data file instead of ERPNext (app/erp/client.py)
+os.environ["ERP_PROVIDER"] = "fake"        # mock data file instead of a real ERP (app/erp/registry.py)
+os.environ["JOBS_MODE"] = "inline"         # the API does the AI work itself, so tests need no worker (app/jobs.py)
 
 import psycopg  # noqa: E402
 import pytest  # noqa: E402

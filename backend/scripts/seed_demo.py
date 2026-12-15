@@ -142,7 +142,7 @@ def main() -> int:
     users = seed_users(password)
     seed_documents(users)
     close_pool()
-    print(f"\nDone. Every demo user logs in with DEMO_PASSWORD from .env.")
+    print("\nDone. Every demo user logs in with DEMO_PASSWORD from .env.")
     return 0
 
 

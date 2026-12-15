@@ -13,10 +13,9 @@ from app.audit import audit
 from app.auth.deps import CurrentUser, client_of, current_user, require_role
 from app.db import system_db, user_db
 from app.documents import service as documents
-from app.mailer import send_pending_quietly
+from app import jobs
 from app.security.rate_limit import enforce
 from app.tickets import service
-from app.tickets.agent import process_ticket
 
 router = APIRouter(prefix="/tickets", tags=["Tickets"])
 staff_roles = require_role("dept_rep", "dept_head")
@@ -137,15 +136,15 @@ def _is_department_staff(user: CurrentUser, ticket: dict) -> bool:
              summary="Ask a question; the AI answers or passes it to the right department")
 def open_ticket(body: TicketIn, request: Request, background: BackgroundTasks, user: CurrentUser = Depends(current_user)):
     enforce(f"ticket:user:{user.id}", limit=20, window_seconds=3600)
+    ticket_id = uuid4()
+    jobs.reserve("ticket", ticket_id)
     with user_db(user.id) as conn:
-        ticket_id = conn.execute(
-            "INSERT INTO tickets (requester_id, subject, question) VALUES (%s, %s, %s) RETURNING id",
-            (user.id, " ".join(body.subject.split()), body.question)).fetchone()["id"]
-        conn.execute("INSERT INTO ticket_events (ticket_id, actor_id, event_type) VALUES (%s, %s, 'created')",
-                     (ticket_id, user.id))
+        conn.execute("INSERT INTO tickets (id, requester_id, subject, question) VALUES (%s, %s, %s, %s)",
+                     (ticket_id, user.id, " ".join(body.subject.split()), body.question))
+        conn.execute("INSERT INTO ticket_events (ticket_id, actor_id, event_type, data) VALUES (%s, %s, 'created', %s)",
+                     (ticket_id, user.id, Jsonb({"department_hint": body.department_hint} if body.department_hint else {})))
         row = _ticket(conn, ticket_id)
-    background.add_task(process_ticket, ticket_id, body.department_hint)   # the AI works after the reply
-    background.add_task(send_pending_quietly)
+    jobs.ticket_created(background, ticket_id, body.department_hint)   # the AI works after the reply
     return row
 
 
@@ -224,7 +223,7 @@ def add_message(ticket_id: UUID, body: MessageIn, request: Request, background: 
                      (ticket_id, user.id, Jsonb({"internal": body.internal})))
     if notify_department_why:
         service.notify_department(ticket_id, notify_department_why)
-    background.add_task(send_pending_quietly)
+    jobs.emails_queued(background)
     return get_ticket(ticket_id, user)
 
 
@@ -263,7 +262,7 @@ def ask_for_person(ticket_id: UUID, body: EscalateIn, background: BackgroundTask
         conn.execute("INSERT INTO ticket_events (ticket_id, actor_id, event_type) VALUES (%s, %s, 'requester_escalated')",
                      (ticket_id, user.id))
     service.notify_department(ticket_id, f"{user.full_name} asked for a person to answer: {body.reason}")
-    background.add_task(send_pending_quietly)
+    jobs.emails_queued(background)
     with user_db(user.id) as conn:
         return _ticket(conn, ticket_id)
 
@@ -317,7 +316,7 @@ def change_ticket(ticket_id: UUID, change: TicketChange, request: Request, backg
                             WHERE id = %s AND department_id = %s""",
                          (new_department, ticket_id, ticket["department_id"]))
         service.notify_department(ticket_id, f"{user.full_name} ({user.department_name}) sent this ticket to your department.")
-    background.add_task(send_pending_quietly)
+    jobs.emails_queued(background)
     with system_db() as conn:   # after re-routing the old department may no longer see it
         return _ticket(conn, ticket_id)
 
@@ -337,6 +336,7 @@ def save_as_knowledge(ticket_id: UUID, message_id: UUID, background: BackgroundT
         text = f"# {ticket['subject']}\n\nQuestion:\n{ticket['question']}\n\nAnswer from {user.department_name}:\n{msg['body']}\n"
         data = text.encode("utf-8")
         doc_id = uuid4()
+        jobs.reserve("document", doc_id)
         documents.stored_file(doc_id).parent.mkdir(parents=True, exist_ok=True)
         documents.stored_file(doc_id).write_bytes(data)
         try:
@@ -350,5 +350,5 @@ def save_as_knowledge(ticket_id: UUID, message_id: UUID, background: BackgroundT
         except errors.UniqueViolation:
             documents.stored_file(doc_id).unlink(missing_ok=True)
             raise HTTPException(status.HTTP_409_CONFLICT, "This answer is already saved.") from None
-    background.add_task(documents.process_document, doc_id)
+    jobs.document_saved(background, doc_id)
     return {"document_id": doc_id, "message": "Saved. The department head approves it before the AI uses it."}

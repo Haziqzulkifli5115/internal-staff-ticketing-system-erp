@@ -14,10 +14,11 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.audit import audit
 from app.auth.deps import CurrentUser, client_of, current_user, require_role
 from app.config import get_settings
-from app.db import system_db, user_db
+from app.db import user_db
 from app.documents import service
 from app.documents.extract import FileRejected, detect_kind
-from app.mailer import queue_email, send_pending_quietly
+from app import jobs
+from app.mailer import queue_email
 from app.security.rate_limit import enforce
 
 router = APIRouter(tags=["Documents"])
@@ -121,6 +122,7 @@ async def upload(request: Request, background: BackgroundTasks,
         raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, str(error)) from None
 
     doc_id = uuid4()
+    jobs.reserve("document", doc_id)
     s.upload_path.mkdir(parents=True, exist_ok=True)
     service.stored_file(doc_id).write_bytes(data)
     try:
@@ -148,8 +150,7 @@ async def upload(request: Request, background: BackgroundTasks,
     except Exception:
         service.stored_file(doc_id).unlink(missing_ok=True)
         raise
-    background.add_task(service.process_document, doc_id)
-    background.add_task(send_pending_quietly)
+    jobs.document_saved(background, doc_id)
     return row
 
 
@@ -250,8 +251,10 @@ def reprocess(doc_id: UUID, background: BackgroundTasks, user: CurrentUser = Dep
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Only your own department's documents.")
     if doc["processing_state"] != "failed":
         raise HTTPException(status.HTTP_409_CONFLICT, "Only documents that failed can be processed again.")
-    background.add_task(service.process_document, doc_id)
-    return doc
+    jobs.retry_document(doc_id)
+    jobs.document_saved(background, doc_id)
+    with user_db(user.id) as conn:
+        return _one(conn, doc_id)
 
 
 @router.post("/documents/{doc_id}/allowed-users", status_code=status.HTTP_204_NO_CONTENT,

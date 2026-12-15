@@ -17,8 +17,9 @@ Final capstone project, Haziq bin Zulkifli. Test data only: every company, name 
 | 5 | Document upload and search (RAG with pgvector, sensitivity levels) | Done |
 | 6 | LangGraph agent: classify, prioritise, search documents and ERP, answer or escalate | Done |
 | 7 | Next.js frontend: staff, department rep, department head and admin screens | Done |
-| 8 | Security hardening and load handling | |
-| 9 | Testing (unit, AI trick prompts, load), deployment and documentation | |
+| 8 | Security hardening and load handling | Done |
+| 9 | Any ERP or none: ERPNext, Odoo, SAP S/4HANA, SAP Business One, Dynamics 365 BC, AutoCount, SQL Account, generic REST, file import | Done |
+| 10 | Testing (unit, AI trick prompts, load), deployment and documentation | |
 
 ## Folders
 
@@ -31,6 +32,7 @@ PartsDesk/
 ├── db/migrations/         numbered SQL files that build the tables (Step 3)
 ├── docs/DATABASE.md       tables, relationships and access rules
 ├── docs/AGENT.md          how the AI agent decides
+├── docs/ERP_INTEGRATION.md  how PartsDesk connects to any ERP (or none)
 ├── data/erp/              mock ERP data for Tekmotif (suppliers, parts, BOMs, orders)
 ├── data/documents/        mock company documents (SOPs, policies, specs, price lists)
 ├── backend/               FastAPI backend (Python)
@@ -42,6 +44,8 @@ PartsDesk/
 │   ├── scripts/seed_demo.py     demo users for every role + loads the company documents
 │   ├── scripts/try_agent.py     asks the agent realistic questions as different users
 │   ├── scripts/check_sla.py     reminds heads and management about overdue tickets
+│   ├── scripts/worker.py        background worker: AI on new tickets, documents, e-mails, deadlines
+│   ├── loadtest/                Locust load test (Step 8)
 │   ├── tests/             automated tests (python -m pytest)
 │   └── check_setup.py     checks that everything is reachable
 └── frontend/              Next.js frontend (Step 7)
@@ -381,6 +385,160 @@ Open http://localhost:3000 and log in as a demo user (`DEMO_PASSWORD` from `.env
 
 Check that it builds for production too: `npm run build`.
 
+## Step 8: Security hardening and load handling
+
+### The background worker
+
+Until now the API did the slow work itself, right after replying: the AI on a new ticket (several seconds),
+reading an uploaded PDF (can be a minute), sending e-mails. Under load that ties up the API. Now the API
+only saves and replies; **`scripts/worker.py`** does the slow part.
+
+```
+browser ──> API: save ticket (status 'new'), reply at once ──> Redis: "wake up"
+                                                                   │
+                          worker: claim the oldest waiting item <──┘  (also looks every 5 s by itself)
+                                  run the AI / read the document / send e-mails / check deadlines
+```
+
+* **Nothing gets lost.** The waiting list is the data itself: a ticket with status `new` or a document
+  with state `pending`. If Redis is down, or the worker is stopped, the work simply waits.
+* **No double work.** Each item is claimed in the `work_claims` table (migration 009) inside one SQL
+  statement with `FOR UPDATE SKIP LOCKED` and a guarded `ON CONFLICT`, so two workers never take the same
+  item (tested with two sessions racing for one ticket).
+* **Crashes heal.** A claim lasts 5 minutes for a ticket, 15 for a document. If a worker dies, the
+  item is taken again after that. After 3 failed tries a ticket goes to people without the AI, and a
+  document is marked failed with a clear message.
+* **More workers = more capacity.** `--threads 4`, or start it in a second terminal (or machine). The
+  once-a-minute deadline check runs in only one of them (a Redis lock).
+
+`JOBS_MODE=inline` in `.env` brings back the old behaviour (no worker needed). The tests use it.
+
+### Limits that protect the system and the OpenAI bill
+
+| Limit | Default | When it is reached |
+|---|---|---|
+| New tickets per person | 20 per hour | 429 "Too many attempts" |
+| Messages per person | 60 per hour | 429 |
+| Uploads per person | 30 per hour, 20 MB each | 429 / 413 |
+| Search per person | 60 per minute | 429 |
+| Logins | 10 per account and 30 per IP address per 15 min; account locked 15 min after 5 wrong passwords | 429 / locked |
+| **AI per person** (`AI_USER_DAILY_LIMIT`) | 30 tickets a day | the ticket goes straight to the department, the requester is told why |
+| **AI for the whole company** (`AI_DAILY_LIMIT`) | 1000 tickets a day | same, and it is logged |
+| Request size | 1 MB (uploads: `MAX_UPLOAD_MB` + 1) | 413, before the body fills memory (also when the size is not declared) |
+| Uploaded files | type checked from the content; PDF ≤ 500 pages, no password; Word ≤ 100 MB unpacked (zip bombs) | refused with the reason |
+
+### Security headers
+
+* **API**: every answer says `nosniff`, `X-Frame-Options: DENY`, `Content-Security-Policy: default-src 'none'`
+  (it is data, never a page), `Cache-Control: no-store` (personal data is never cached), and in production
+  `Strict-Transport-Security` (HTTPS only).
+* **Web app**: a Content-Security-Policy that allows only its own files and the PartsDesk API, no
+  framing, no plugins. Inline scripts are allowed because Next.js needs them; React escapes everything it
+  shows and PartsDesk never inserts raw HTML, which is the real defence against injected scripts.
+
+### Production mode
+
+With `APP_ENV=production` the API **refuses to start** when any of these is true, and lists all of them:
+JWT secret shorter than 32 characters; a database or Redis password that is short or a placeholder;
+`FRONTEND_URL` not `https://`; `COOKIE_SECURE=false`; the fake AI, embeddings or ERP. It also hides `/docs`
+and only accepts browser calls from `FRONTEND_URL`. HTTPS itself (certificates, a reverse proxy) is set up
+with the deployment in Step 9.
+
+### Run
+
+```powershell
+cd backend
+.venv\Scripts\activate
+python scripts\migrate.py          # adds 009_background_work
+pytest                             # 130+ tests, no worker needed
+python check_setup.py              # now also says whether a worker is running
+```
+
+From now on you need **four terminals** (all from the `backend` folder with the venv active, except the
+web app):
+
+| Terminal | Command |
+|---|---|
+| API | `uvicorn app.main:app --reload --port 8000` |
+| Worker | `python scripts\worker.py` |
+| Web app | `cd ..\frontend` then `npm run dev` |
+| Free | for commands |
+
+Ask a question in the web app and watch the worker terminal: it picks the ticket up within a second.
+http://localhost:8000/health shows `"worker": "running"`. Stop the worker, ask again: the ticket waits
+(after a minute the page says the assistant is busy); start it again and the ticket is answered.
+
+### Load test
+
+```powershell
+python -m pip install -r requirements-loadtest.txt
+# API as it would run for real: no --reload, 4 processes
+uvicorn app.main:app --port 8000 --workers 4
+# in another terminal (backend folder, venv active):
+locust -f loadtest\locustfile.py --host http://localhost:8000 --headless -u 50 -r 5 -t 3m --csv loadtest\results\50users
+```
+
+50 simulated staff, reps, heads and management, each acting every 1 to 5 seconds (list tickets, open a
+ticket, department queue, documents, overview). Everything goes through login checks and row-level
+security. `loadtest\results\50users_stats.csv` holds the numbers for the report: requests per second, the
+median and 95th-percentile response time, and failures. Repeat with `-u 100` and `-u 200` to see where it
+slows down. Ticket creation and search are off by default because they call OpenAI (see the top of
+`locustfile.py` to turn them on with the free fake AI).
+
+## Step 9: Any ERP, or none
+
+PartsDesk **works without an ERP** (answers from documents; questions that need live data go to the
+department) and **connects to the ERP a customer already uses**, chosen in the web app:
+
+| Choice | Status |
+|---|---|
+| No ERP | tested |
+| ERPNext | tested live (this project's example) |
+| Odoo, SAP S/4HANA, SAP Business One, Dynamics 365 Business Central, AutoCount, SQL Account | built from each vendor's API documentation, tested with recorded replies |
+| Other ERP (generic REST API, described by a mapping) | built, tested with recorded replies |
+| ERP without an API (scheduled CSV file import) | built, tested live with the mock data |
+
+[docs/ERP_INTEGRATION.md](docs/ERP_INTEGRATION.md) has what each ERP can answer, which settings it needs and
+where the customer finds them.
+
+* **One common format** (`app/erp/models.py`): stock, purchase orders, work orders, BOMs, prices and sales
+  orders look the same whatever ERP they came from. Each ERP has a small adapter that translates
+  (`app/erp/<erp>.py`). The agent and the access rules for prices and costs never see ERP-specific fields.
+* **Capabilities:** each adapter says which lookups its ERP can answer, and the AI is only offered those. With
+  "No ERP", or a lookup the ERP cannot answer, the question goes to people with the reason given.
+* **Admin › ERP connection:** choose the ERP and the page shows that ERP's own fields. Then *Test connection*
+  (login, can read, and the login cannot write where the ERP can tell), then *Save and use*. Passwords,
+  keys and secrets are stored encrypted with `ERP_SECRET_KEY` and never shown again. Changes and tests are
+  in the audit log, and every process picks up a change within 30 seconds.
+* Item codes and order numbers from questions are checked (letters, digits and `. _ / -` only) before any ERP
+  sees them, and quoted for each ERP's query language.
+
+### Run
+
+```powershell
+cd backend
+.venv\Scripts\activate
+python -m pip install -r requirements.txt   # cryptography (encrypts saved ERP secrets)
+python scripts\migrate.py                   # adds 010 and 011 (ERP connection)
+pytest                                      # about 175 tests
+python check_setup.py                       # the ERP check tests the connection in use
+```
+
+`ERP_SECRET_KEY` is in your `.env`. On another machine, make one with
+`python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. Keep it safe:
+without it, saved ERP secrets have to be entered again.
+
+Restart uvicorn and the worker, then log in as admin and open **ERP connection**:
+
+1. **ERPNext:** enter the address, key and secret from `.env`, press **Test connection**, then **Save and use**.
+2. **No ERP:** choose it and save, then ask a stock question as staff@. It goes to the department.
+3. **File import:** run `python scripts\export_erp_csv.py` (it writes the mock data as CSV files into
+   `data\erp_import`), choose **ERP without an API (file import)**, test, save, and ask a stock question.
+   The answer says "ERP data as of …".
+4. Switch back to **ERPNext** when done.
+
+Any other ERP: choose it and fill in its fields. *Test connection* shows what works with that customer's system.
+
 ## Services and ports
 
 | Service | Address | Used for |
@@ -423,6 +581,11 @@ Ports are bound to 127.0.0.1 only, so other computers on the network cannot reac
 | `[FAIL] AI model: ... model_not_found` | `LLM_MODEL` in `.env` is not a model your OpenAI key can use |
 | Every ticket is escalated with "the AI assistant had a technical problem" | Look at the uvicorn window for the error; often the OpenAI key, or ERPNext not running (start it, or set `ERP_PROVIDER=fake`) |
 | Ticket stays `new` | The background task did not run: the API was stopped right after the request. Ask again |
+| New tickets stay on "The AI assistant is looking into it" | No worker running: `python scripts\worker.py` (or set `JOBS_MODE=inline` in `.env` and restart uvicorn) |
+| ERP connection page: "ERP_SECRET_KEY is not set" | Add `ERP_SECRET_KEY` to `.env` (see Step 9), restart uvicorn |
+| ERP answers stopped after moving the project | `ERP_SECRET_KEY` differs from before: enter the ERP password again on the ERP connection page |
+| `ValueError: Unsafe settings for APP_ENV=production` | Fix every item listed, or use `APP_ENV=development` on your laptop |
+| `pip install locust` fails on Python 3.14 | Make a separate venv with Python 3.12 just for the load test: `py -3.12 -m venv .venv-load` |
 | Web app says "Cannot reach PartsDesk" | The API is not running (uvicorn), or `NEXT_PUBLIC_API_URL` in `frontend/.env.local` is wrong |
 | Logged out after every page reload | The refresh cookie is not stored: open the app at `http://localhost:3000` (not 127.0.0.1) with the API at `http://localhost:8000` |
 | E-mail links open the API instead of the web app | `FRONTEND_URL=http://localhost:3000` in `.env`, then restart uvicorn |

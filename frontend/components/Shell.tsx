@@ -29,6 +29,7 @@ export default function Shell({ title, actions, children }: {
     { href: "/overview", label: "Overview", show: user.role === "management" || user.role === "dept_head" },
     { href: "/documents", label: "Documents", show: user.role !== "admin" },
     { href: "/admin", label: "Users and roles", show: user.role === "admin" },
+    { href: "/admin/erp", label: "ERP connection", show: user.role === "admin" },
   ];
 
   return (

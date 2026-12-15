@@ -4,7 +4,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from psycopg.conninfo import make_conninfo
-from pydantic import SecretStr
+from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -67,11 +67,48 @@ class Settings(BaseSettings):
     # The AI agent (Step 6)
     auto_answer_max_priority: str = "low"   # the AI answers by itself only up to this priority
     ai_min_confidence: float = 0.7          # below this, a person answers instead
-    erp_provider: str = "erpnext"           # erpnext, or fake (offline mock data, for tests)
+    # Which ERP, until the admin chooses one in the web app (Admin > ERP connection), which then wins:
+    # none (PartsDesk without an ERP), erpnext, or fake (offline mock data for tests; always wins)
+    erp_provider: str = "none"
+    erp_secret_key: SecretStr = SecretStr("")   # encrypts the ERP password saved from the web app
+    erp_import_dir: str = ""                    # file import: folder with the ERP's CSV exports (default data/erp_import)
+
+    # Load and background work (Step 8)
+    jobs_mode: str = "worker"               # worker: scripts/worker.py does slow work; inline: the API does it
+    worker_threads: int = 2                 # tickets/documents one worker process handles at the same time
+    db_pool_size: int = 10                  # database connections per process (API or worker)
+    ai_user_daily_limit: int = 30           # tickets per person per day the AI works on; more go to people
+    ai_daily_limit: int = 1000              # tickets per day the AI works on, whole company
 
     erp_url: str = "http://localhost:8090"
     erp_api_key: str = ""
     erp_api_secret: SecretStr = SecretStr("")
+
+    @model_validator(mode="after")
+    def safe_for_production(self) -> "Settings":
+        """With APP_ENV=production the API refuses to start on settings that are only fine on a laptop."""
+        if not self.is_production:
+            return self
+        problems = []
+        if len(self.jwt_secret.get_secret_value()) < 32:
+            problems.append("JWT_SECRET must be at least 32 random characters")
+        for name, value in (("DB_PASSWORD", self.db_password), ("APP_DB_PASSWORD", self.app_db_password),
+                            ("REDIS_PASSWORD", self.redis_password)):
+            secret = value.get_secret_value()
+            if len(secret) < 16 or "change" in secret.lower() or "password" in secret.lower():
+                problems.append(f"{name} must be a long random value, not a placeholder")
+        if not self.erp_secret_key.get_secret_value():
+            problems.append("ERP_SECRET_KEY must be set (it encrypts the saved ERP login)")
+        if not self.frontend_url.startswith("https://"):
+            problems.append("FRONTEND_URL must start with https://")
+        if not self.cookie_secure:
+            problems.append("COOKIE_SECURE must be true (the login cookie only over HTTPS)")
+        for name in ("llm_provider", "embed_provider", "erp_provider"):
+            if getattr(self, name) == "fake":
+                problems.append(f"{name.upper()} must not be 'fake' (test-only stand-in)")
+        if problems:
+            raise ValueError("Unsafe settings for APP_ENV=production:\n  - " + "\n  - ".join(problems))
+        return self
 
     @property
     def allowed_domains(self) -> set[str]:

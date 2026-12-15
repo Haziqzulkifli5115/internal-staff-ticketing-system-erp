@@ -52,6 +52,7 @@ label.check { flex-direction: row; align-items: center; gap: 6px; font-weight: 4
 input, select, textarea { font: inherit; padding: 8px 10px; border: 1px solid #c9ced6; border-radius: 6px; background: #fff; }
 input:focus, select:focus, textarea:focus { outline: 2px solid #9db8dd; border-color: var(--brand); }
 textarea { resize: vertical; }
+.mono { font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
 .hint, .muted { color: var(--muted); font-size: 12.5px; }
 .small { font-size: 12.5px; }
 .text-danger { color: var(--danger); }
@@ -68,6 +69,7 @@ textarea { resize: vertical; }
 .alert { padding: 10px 12px; border-radius: 6px; margin: 4px 0 10px; }
 .alert ul { margin: 6px 0 0 18px; padding: 0; }
 .alert-error { background: #fdecea; border: 1px solid #f3b8b2; color: #7a1a12; }
+.alert-ok { background: #e6f5ee; border: 1px solid #9fd8bb; color: #17633d; }
 .alert-warn { background: var(--warn-bg); border: 1px solid var(--warn-line); color: #6b4a00; }
 .empty { padding: 30px; text-align: center; color: var(--muted); background: var(--panel); border: 1px dashed var(--line); border-radius: var(--radius); }
 .spinner { display: flex; align-items: center; gap: 8px; color: var(--muted); padding: 14px 0; }

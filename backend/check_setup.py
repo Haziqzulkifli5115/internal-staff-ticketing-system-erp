@@ -19,25 +19,27 @@ def report(ok: bool, name: str, detail: str = "") -> None:
 
 
 def check_erp(s) -> None:
-    import httpx
-    headers = {"Authorization": f"token {s.erp_api_key}:{s.erp_api_secret.get_secret_value()}"}
+    """The ERP connection in use (Admin > ERP connection, else .env), tested exactly like the admin page does."""
+    from app.erp import registry
+    if s.erp_provider == "fake":
+        print("  [SKIP] ERP: ERP_PROVIDER=fake (offline test data)")
+        return
     try:
-        with httpx.Client(base_url=s.erp_url, headers=headers, timeout=15) as erp:
-            who = erp.get("/api/method/frappe.auth.get_logged_user")
-            if who.status_code != 200:
-                report(False, "ERPNext login", f"HTTP {who.status_code}. Run python scripts/seed_erp.py again for new keys")
-                return
-            report(True, "ERPNext login", f"{who.json()['message']} at {s.erp_url}")
-            items = erp.get("/api/resource/Item", params={"limit_page_length": 0})
-            count = len(items.json().get("data", [])) if items.status_code == 200 else 0
-            report(count > 0, "ERPNext read", f"{count} items visible" if count else f"HTTP {items.status_code}")
-            perm = erp.get("/api/method/frappe.client.has_permission",
-                           params={"doctype": "Item", "docname": "FG-BR-220", "perm_type": "write"})
-            can_write = perm.status_code == 200 and perm.json().get("message", {}).get("has_permission")
-            report(not can_write, "ERPNext read-only", "cannot change data" if not can_write
-                   else "this login CAN change data, check the PartsDesk Read Only role")
-    except httpx.HTTPError as error:
-        report(False, "ERPNext", f"{type(error).__name__}: is it running? docker compose -f docker-compose.erp.yml ps")
+        cfg = registry.load_settings()
+    except Exception as error:  # noqa: BLE001
+        report(False, "ERP settings", f"{type(error).__name__}: {error}")
+        return
+    if cfg.provider == "none":
+        print("  [SKIP] ERP: no ERP connected (choose one in the web app: Admin > ERP connection)")
+        return
+    where = "saved in the web app" if cfg.source == "database" else "from .env"
+    try:
+        result = registry.build_adapter(cfg).test_connection()
+    except Exception as error:  # noqa: BLE001
+        report(False, f"ERP ({cfg.provider}, {where})", f"{type(error).__name__}: is it running?")
+        return
+    for check in result.checks:
+        report(check.ok, f"ERP {check.name} ({cfg.provider}, {where})", check.detail)
 
 
 def check_database(s) -> None:
@@ -93,7 +95,8 @@ def check_model(s) -> None:
         import time
         from app.ai.llm import get_llm
         started = time.perf_counter()
-        t = get_llm().triage("Leave", "How many days of annual leave do I get?", "- HR: leave\n- IT: accounts")
+        t = get_llm().triage("Leave", "How many days of annual leave do I get?", "- HR: leave\n- IT: accounts",
+                             "- stock: stock level of an item")
         report(t.department_code == "HR", "AI model",
                f"{s.llm_model} answered in {time.perf_counter() - started:.1f}s (classified as {t.department_code})")
     except Exception as error:
@@ -172,15 +175,29 @@ def main() -> int:
     except Exception as error:
         report(False, "E-mail", f"{type(error).__name__}: {error}")
 
-    # 5. ERPNext read-only login (Step 2)
-    if not s.erp_api_key:
-        print("  [SKIP] ERPNext: no ERP_API_KEY yet (run python scripts/seed_erp.py, README Step 2)")
-    else:
-        check_erp(s)
+    # 5. The ERP connection (Step 2, chosen in the web app since Step 9): read-only login
+    check_erp(s)
 
     # 6. Embeddings (Step 5) and the chat model (Step 6): one tiny request each
     check_embeddings(s)
     check_model(s)
+
+    # 7. Background worker (Step 8): is one running? A warning, not a failure: it may simply not be started yet.
+    if s.jobs_mode.lower() == "inline":
+        print("  [SKIP] Worker: JOBS_MODE=inline, the API does the background work itself")
+    else:
+        try:
+            import redis as _redis
+            r = _redis.Redis(host=s.redis_host, port=s.redis_port, password=s.redis_password.get_secret_value(),
+                             socket_timeout=2, decode_responses=True)
+            name = r.get("pd:worker:heartbeat")
+            if name:
+                report(True, "Worker", f"running ({name})")
+            else:
+                print("  [WARN] Worker: none running. New tickets wait until you start one:\n"
+                      "         python scripts/worker.py   (in its own terminal, from the backend folder)")
+        except Exception as error:
+            print(f"  [WARN] Worker: could not ask Redis ({type(error).__name__})")
 
     passed = sum(results)
     print(f"\n{passed} of {len(results)} checks passed.")

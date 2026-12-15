@@ -6,7 +6,7 @@ import Shell from "@/components/Shell";
 import { ErrorBox, PriorityBadge, Spinner, StatusBadge } from "@/components/ui";
 import { api } from "@/lib/api";
 import { isDeptStaff, useAuth } from "@/lib/auth";
-import { Department, Message, TicketDetail, formatTime, isOverdue } from "@/lib/types";
+import { Department, Message, TicketDetail, formatTime, isOverdue, parseTime } from "@/lib/types";
 
 const AUTHOR: Record<string, string> = { ai: "PartsDesk AI", system: "PartsDesk" };
 
@@ -46,16 +46,18 @@ export default function TicketPage() {
     api<Department[]>("/auth/departments").then((d) => setDepartments(d.filter((x) => x.code !== "MGT"))).catch(() => {});
   }, [load]);
 
-  // While the AI works on a new ticket, check every 2 seconds (for up to 2 minutes)
+  // While the AI works on a new ticket: check every 2 seconds for 2 minutes, then every 15 seconds
   useEffect(() => {
     if (ticket?.status !== "new") return;
     let tries = 0;
-    const timer = setInterval(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = () => {
       tries += 1;
-      if (tries > 60) clearInterval(timer);
       load();
-    }, 2000);
-    return () => clearInterval(timer);
+      timer = setTimeout(tick, tries < 60 ? 2000 : 15000);
+    };
+    timer = setTimeout(tick, 2000);
+    return () => clearTimeout(timer);
   }, [ticket?.status, load]);
 
   async function act(fn: () => Promise<unknown>) {
@@ -109,7 +111,15 @@ export default function TicketPage() {
           <div className="message-head"><strong>{ticket.requester_name}</strong> <span className="muted">{formatTime(ticket.created_at)}</span></div>
           <div className="message-body">{ticket.question}</div>
         </div>
-        {ticket.status === "new" && <div className="message ai"><Spinner label="The AI assistant is looking into it" /></div>}
+        {ticket.status === "new" && (
+          <div className="message ai">
+            <Spinner label="The AI assistant is looking into it" />
+            {Date.now() - (parseTime(ticket.created_at)?.getTime() ?? Date.now()) > 60_000 && (
+              <p className="hint">This is taking longer than usual: the assistant is busy. Your question is saved and
+                will be handled shortly; you will get an e-mail, so you can leave this page.</p>
+            )}
+          </div>
+        )}
         {ticket.messages.map((m) => (
           <div key={m.id} className={`message ${m.author_type}${m.is_internal ? " internal" : ""}`}>
             <div className="message-head">
