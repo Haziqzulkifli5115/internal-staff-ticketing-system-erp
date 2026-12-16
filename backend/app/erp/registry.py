@@ -214,13 +214,26 @@ def merge(provider: str, values_in: dict, secrets_in: dict, current: ConnectionS
     return ConnectionSettings(provider, values, secrets)
 
 
+def _reachable(values: dict) -> dict:
+    """Inside Docker, an ERP saved as http://localhost:8090 is on the host computer, not in the container."""
+    alias = get_settings().localhost_alias
+    url = values.get("base_url", "")
+    if not alias or not url:
+        return values
+    parts = urlsplit(url)
+    if parts.hostname in ("localhost", "127.0.0.1"):
+        netloc = alias + (f":{parts.port}" if parts.port else "")
+        return {**values, "base_url": parts._replace(netloc=netloc).geturl()}
+    return values
+
+
 def build_adapter(cfg: ConnectionSettings) -> ErpAdapter:
     spec = BY_CODE.get(cfg.provider)
     if spec is None:
         raise ValueError(f"Unknown ERP {cfg.provider!r}")
     if spec["module"] is None:
         return NoErp()
-    return importlib.import_module(spec["module"]).from_settings(cfg.values, cfg.secrets)
+    return importlib.import_module(spec["module"]).from_settings(_reachable(cfg.values), cfg.secrets)
 
 
 _lock = threading.Lock()

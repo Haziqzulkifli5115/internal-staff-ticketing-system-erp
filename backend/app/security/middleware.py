@@ -20,7 +20,7 @@ DOCS_PATHS = ("/docs", "/redoc", "/openapi.json")   # the interactive docs need 
 
 
 def _too_large(limit: int) -> HTTPException:
-    return HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+    return HTTPException(status.HTTP_413_CONTENT_TOO_LARGE,
                          f"The request is larger than {limit // (1024 * 1024)} MB.")
 
 

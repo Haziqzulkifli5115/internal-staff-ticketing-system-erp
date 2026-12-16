@@ -104,15 +104,15 @@ def register(email: str, full_name: str, password: str, department_code: str, cl
     try:
         email = check_signup_email(email)
     except EmailRejected as error:
-        raise AuthError(status.HTTP_422_UNPROCESSABLE_ENTITY, str(error)) from None
+        raise AuthError(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from None
     problems = password_problems(password, email, full_name)
     if problems:
-        raise AuthError(status.HTTP_422_UNPROCESSABLE_ENTITY, " ".join(problems))
+        raise AuthError(status.HTTP_422_UNPROCESSABLE_CONTENT, " ".join(problems))
 
     with system_db() as conn:
         dept = conn.execute("SELECT id FROM departments WHERE code = %s", (department_code,)).fetchone()
         if dept is None:
-            raise AuthError(status.HTTP_422_UNPROCESSABLE_ENTITY, "Choose a department from the list.")
+            raise AuthError(status.HTTP_422_UNPROCESSABLE_CONTENT, "Choose a department from the list.")
         existing = conn.execute("SELECT id, full_name FROM users WHERE email = %s", (email,)).fetchone()
         if existing:
             subject, body = emails.account_already_exists(existing["full_name"])
@@ -270,7 +270,7 @@ def reset_password(token: str, new_password: str, client: Client) -> None:
         user = _use_token(conn, token, "reset_password")
         problems = password_problems(new_password, user["email"], user["full_name"])
         if problems:
-            raise AuthError(status.HTTP_422_UNPROCESSABLE_ENTITY, " ".join(problems))
+            raise AuthError(status.HTTP_422_UNPROCESSABLE_CONTENT, " ".join(problems))
         # A working reset link proves the mailbox, so it also confirms the e-mail and lifts a lockout
         conn.execute("""UPDATE users SET password_hash = %s, failed_login_count = 0, locked_until = NULL,
                         email_verified_at = coalesce(email_verified_at, now()) WHERE id = %s""",

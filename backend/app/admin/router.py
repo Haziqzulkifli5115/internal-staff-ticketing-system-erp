@@ -76,7 +76,7 @@ def change_user(user_id: UUID, change: UserChange, request: Request, admin: Curr
         if change.department_code is not None:
             dept = conn.execute("SELECT id FROM departments WHERE code = %s", (change.department_code,)).fetchone()
             if dept is None:
-                raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Unknown department.")
+                raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Unknown department.")
             conn.execute("UPDATE users SET department_id = %s WHERE id = %s", (dept["id"], user_id))
         if change.is_active is not None:
             conn.execute("UPDATE users SET is_active = %s WHERE id = %s", (change.is_active, user_id))

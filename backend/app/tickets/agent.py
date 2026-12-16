@@ -30,6 +30,7 @@ from app.db import system_db
 from app.documents.extract import _INJECTION
 from app.documents.service import Hit, search
 from app.erp.base import ALL_TOOLS, TOOL_HELP, ERPUnavailable
+from app.tickets.routing import guess_department, guess_priority
 from app.erp.registry import get_erp
 from app.erp.tools import ErpResult, run_lookups
 from app.mailer import queue_email
@@ -181,8 +182,12 @@ def decide(state: TicketState) -> dict:
 
 def _classification(conn, state: TicketState) -> str:
     t = state.get("triage")
-    dept_code = t.department_code if t else (state.get("department_hint") or "IT")
-    priority = t.priority if t else "medium"
+    if t:
+        dept_code, priority = t.department_code, t.priority
+    else:   # no AI: sort by keywords (app/tickets/routing.py), then the requester's suggestion, then IT
+        dept_code = (guess_department(state.get("subject", ""), state.get("question", ""))
+                     or state.get("department_hint") or "IT")
+        priority = guess_priority(state.get("subject", ""), state.get("question", ""))
     conn.execute(
         """UPDATE tickets SET department_id = (SELECT id FROM departments WHERE code = %s), priority = %s,
                               category = %s, ai_reasoning = %s, ai_confidence = %s

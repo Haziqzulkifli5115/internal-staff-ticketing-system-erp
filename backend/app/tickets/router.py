@@ -285,7 +285,7 @@ def change_ticket(ticket_id: UUID, change: TicketChange, request: Request, backg
                 dept = conn.execute("SELECT id FROM departments WHERE code = %s AND handles_tickets",
                                     (change.department_code,)).fetchone()
                 if dept is None:
-                    raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Unknown department.")
+                    raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Unknown department.")
                 if dept["id"] != ticket["department_id"]:
                     new_department = dept["id"]
                     rerouted = True
@@ -301,7 +301,7 @@ def change_ticket(ticket_id: UUID, change: TicketChange, request: Request, backg
                                          AND role IN ('dept_rep', 'dept_head')""",
                                       (change.assign_to_email.strip().lower(), ticket["department_id"])).fetchone()
                 if person is None:
-                    raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
                                         "Assign only to a rep or head of the ticket's department.")
                 conn.execute("UPDATE tickets SET assigned_to = %s WHERE id = %s", (person["id"], ticket_id))
             audit(conn, "ticket.changed", actor_id=user.id, actor_role=user.role, target_type="ticket",

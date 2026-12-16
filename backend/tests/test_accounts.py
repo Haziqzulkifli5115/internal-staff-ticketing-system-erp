@@ -268,7 +268,7 @@ def test_logout_ends_the_session_immediately(client):
 def test_forged_tokens_are_refused(client):
     token = login(client, make_user()).json()["access_token"]
     claims = jwt.decode(token, options={"verify_signature": False})
-    forged = jwt.encode(claims, "guessed-secret", algorithm="HS256")
+    forged = jwt.encode(claims, "a-guessed-secret-that-is-long-enough-32b", algorithm="HS256")
     unsigned = jwt.encode(claims, key=None, algorithm="none")
     for bad in (forged, unsigned, token[:-4] + "abcd", "not.a.token"):
         assert client.get("/auth/me", headers=auth(bad)).status_code == 401

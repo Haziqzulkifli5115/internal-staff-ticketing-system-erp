@@ -1,0 +1,13 @@
+# Never sent into a Docker build: secrets, local environments, build output, data
+.env
+**/.env
+**/.env.local
+.git
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/node_modules
+**/.next
+uploads
+backups
+data/erp_import

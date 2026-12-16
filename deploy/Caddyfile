@@ -1,0 +1,16 @@
+# Caddy: the only door into PartsDesk in Docker. It serves HTTPS with certificates from its own local
+# certificate authority (trust it once, see docs/DEPLOYMENT.md) and passes requests to the app containers.
+# *.localhost always points to this computer, so no hosts-file changes are needed.
+{
+	local_certs
+}
+
+partsdesk.localhost {
+	encode zstd gzip
+	reverse_proxy web:3000
+}
+
+api.partsdesk.localhost {
+	encode zstd gzip
+	reverse_proxy api:8000
+}

@@ -72,6 +72,9 @@ class Settings(BaseSettings):
     erp_provider: str = "none"
     erp_secret_key: SecretStr = SecretStr("")   # encrypts the ERP password saved from the web app
     erp_import_dir: str = ""                    # file import: folder with the ERP's CSV exports (default data/erp_import)
+    # In Docker, "localhost" is the container itself: ERP addresses on localhost/127.0.0.1 are sent to this
+    # host instead (docker-compose.app.yml sets host.docker.internal). Empty: addresses are used as saved.
+    localhost_alias: str = ""
 
     # Load and background work (Step 8)
     jobs_mode: str = "worker"               # worker: scripts/worker.py does slow work; inline: the API does it

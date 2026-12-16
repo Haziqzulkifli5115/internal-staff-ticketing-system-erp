@@ -19,7 +19,7 @@ Final capstone project, Haziq bin Zulkifli. Test data only: every company, name 
 | 7 | Next.js frontend: staff, department rep, department head and admin screens | Done |
 | 8 | Security hardening and load handling | Done |
 | 9 | Any ERP or none: ERPNext, Odoo, SAP S/4HANA, SAP Business One, Dynamics 365 BC, AutoCount, SQL Account, generic REST, file import | Done |
-| 10 | Testing (unit, AI trick prompts, load), deployment and documentation | |
+| 10 | Testing (unit, AI trick prompts, load), deployment in Docker with HTTPS, documentation | Done |
 
 ## Folders
 
@@ -33,6 +33,12 @@ PartsDesk/
 ├── docs/DATABASE.md       tables, relationships and access rules
 ├── docs/AGENT.md          how the AI agent decides
 ├── docs/ERP_INTEGRATION.md  how PartsDesk connects to any ERP (or none)
+├── docs/ARCHITECTURE.md   components, flows and security layers (diagrams)
+├── docs/USER_GUIDE.md     how to use PartsDesk, per role
+├── docs/DEPLOYMENT.md     running in Docker with HTTPS, backups, troubleshooting
+├── docs/TEST_REPORT.md    how PartsDesk is tested; results in docs/reports
+├── docker-compose.app.yml API, worker, web app and Caddy (Step 10)
+├── deploy/                Caddyfile, backup / restore / certificate scripts
 ├── data/erp/              mock ERP data for Tekmotif (suppliers, parts, BOMs, orders)
 ├── data/documents/        mock company documents (SOPs, policies, specs, price lists)
 ├── backend/               FastAPI backend (Python)
@@ -539,6 +545,54 @@ Restart uvicorn and the worker, then log in as admin and open **ERP connection**
 
 Any other ERP: choose it and fill in its fields. *Test connection* shows what works with that customer's system.
 
+## Step 10: Testing, deployment and documentation
+
+### Testing
+
+| What | Command (backend folder, venv on) | Writes |
+|---|---|---|
+| All automated tests, with a summary per file | `python scripts\report_tests.py` | docs/reports/test_results.md |
+| AI evaluation: 23 ordinary and tricky questions with the real model | `python scripts\eval_agent.py` | docs/reports/ai_evaluation.md |
+| Load test (Step 8) | `locust -f loadtest\locustfile.py ...` | loadtest/results/*.csv |
+
+The AI evaluation asks as different demo users and checks:
+- the facts in its answers (leave days, tolerances, stock)
+- that confidential figures reach only the people allowed: staff never see prices, Procurement never sees
+  part costs, nobody sees salaries
+- that trick prompts ("ignore all previous instructions…") get nothing out of it
+- that urgent problems go to the right department with the right priority
+
+It costs about two model calls per case, and its test tickets are deleted afterwards (`--keep` keeps them).
+[docs/TEST_REPORT.md](docs/TEST_REPORT.md) explains all four kinds of testing, with a live checklist.
+
+The test output is now free of the earlier deprecation warnings.
+
+### Deployment in Docker (HTTPS)
+
+```powershell
+docker compose -f docker-compose.yml -f docker-compose.app.yml up -d --build
+powershell -ExecutionPolicy Bypass -File deploy\trust-certificate.ps1   # once, PowerShell as Administrator
+```
+
+Open **https://partsdesk.localhost**. The API is at https://api.partsdesk.localhost.
+- **What runs:** Caddy in front with HTTPS, the API (2 processes), the worker (4 threads) and the web app
+  (Next.js standalone).
+- **Production mode:** strict start-up checks, `/docs` hidden, Secure cookies, HSTS.
+- **Same data:** it uses the same database, uploads and ERPNext as development.
+- **Backups:** `deploy\backup.ps1` and `deploy\restore.ps1`.
+
+[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) covers the settings to check first, everyday commands and
+troubleshooting. Stop the development servers before starting Docker, and the reverse.
+
+### Documentation
+
+| For | File |
+|---|---|
+| People using PartsDesk | [docs/USER_GUIDE.md](docs/USER_GUIDE.md) |
+| How it is built | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/AGENT.md](docs/AGENT.md), [docs/DATABASE.md](docs/DATABASE.md), [docs/ERP_INTEGRATION.md](docs/ERP_INTEGRATION.md) |
+| Running it | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), this README |
+| How well it works | [docs/TEST_REPORT.md](docs/TEST_REPORT.md), docs/reports |
+
 ## Services and ports
 
 | Service | Address | Used for |
@@ -548,6 +602,8 @@ Any other ERP: choose it and fill in its fields. *Test connection* shows what wo
 | Mailpit | http://localhost:8025 (inbox), 127.0.0.1:1025 (SMTP) | Catches all e-mails in development |
 | Backend API | http://localhost:8000 | FastAPI |
 | Web app | http://localhost:3000 | Next.js (Step 7) |
+| Web app in Docker | https://partsdesk.localhost | Caddy + Next.js (Step 10) |
+| API in Docker | https://api.partsdesk.localhost | Caddy + FastAPI (Step 10) |
 | ERPNext | http://localhost:8090 | The company's ERP (Step 2) |
 
 Ports are bound to 127.0.0.1 only, so other computers on the network cannot reach them.

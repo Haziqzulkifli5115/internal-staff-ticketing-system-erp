@@ -73,7 +73,7 @@ def bad_input(_: Request, error: RequestValidationError) -> JSONResponse:
     problems = [{"field": ".".join(str(p) for p in e.get("loc", [])[1:]) or "body", "problem": e.get("msg", "invalid")}
                 for e in error.errors()]
     return JSONResponse({"detail": "Some of the input is not valid.", "problems": problems},
-                        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY)
+                        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT)
 
 
 @app.exception_handler(Exception)

@@ -1,0 +1,90 @@
+# PartsDesk application in Docker (Step 10): API, worker and web app behind Caddy with HTTPS.
+# Used together with docker-compose.yml (database, Redis, Mailpit):
+#
+#   docker compose -f docker-compose.yml -f docker-compose.app.yml up -d --build
+#
+# Then open https://partsdesk.localhost (trust Caddy's certificate once: docs/DEPLOYMENT.md).
+# Settings come from .env; the lines under "environment" adjust them for running inside Docker.
+
+x-backend: &backend
+  build:
+    context: .
+    dockerfile: backend/Dockerfile
+  image: partsdesk-backend
+  env_file: .env
+  environment:
+    APP_ENV: production                       # strict checks at start-up, /docs hidden
+    DB_HOST: db
+    DB_PORT: "5432"
+    REDIS_HOST: redis
+    REDIS_PORT: "6379"
+    SMTP_HOST: mailpit
+    SMTP_PORT: "1025"
+    FRONTEND_URL: https://partsdesk.localhost
+    COOKIE_SECURE: "true"
+    JOBS_MODE: worker
+    LOCALHOST_ALIAS: host.docker.internal     # ERPNext on this computer (http://localhost:8090) stays reachable
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+  volumes:
+    - ./uploads:/app/uploads                  # the same uploaded files as when running without Docker
+    - ./data:/app/data:ro                     # demo documents, mock ERP data, CSV import folder
+  restart: unless-stopped
+
+services:
+  migrate:
+    <<: *backend
+    command: ["python", "scripts/migrate.py"]
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    <<: *backend
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  worker:
+    <<: *backend
+    command: ["python", "scripts/worker.py", "--threads", "4"]
+    depends_on:
+      api:
+        condition: service_healthy
+
+  web:
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_API_URL: https://api.partsdesk.localhost
+    image: partsdesk-web
+    restart: unless-stopped
+    depends_on:
+      - api
+
+  caddy:
+    image: caddy:2-alpine
+    ports:
+      - "127.0.0.1:443:443"
+      - "127.0.0.1:80:80"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data                      # its certificate authority and certificates
+      - caddy_config:/config
+    depends_on:
+      - web
+      - api
+    restart: unless-stopped
+
+volumes:
+  caddy_data:
+  caddy_config:

@@ -415,3 +415,10 @@ def test_a_lookup_the_erp_cannot_answer_goes_to_people(monkeypatch):
     monkeypatch.setattr(tools, "get_erp", lambda: erp)
     result = tools.run_lookups([ErpLookup(tool="purchase_orders", item_code=None, document_no="PO-1")], "staff", "PRD")
     assert result.facts == [] and result.not_connected
+
+
+def test_in_docker_an_erp_on_localhost_is_reached_on_the_host(monkeypatch):
+    from app.config import get_settings
+    monkeypatch.setattr(get_settings(), "localhost_alias", "host.docker.internal")
+    assert registry._reachable({"base_url": "http://localhost:8090"})["base_url"] == "http://host.docker.internal:8090"
+    assert registry._reachable({"base_url": "https://erp.example.com"})["base_url"] == "https://erp.example.com"

@@ -40,6 +40,7 @@ const securityHeaders = [
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   poweredByHeader: false,
+  output: "standalone",   // a small self-contained server for the Docker image (Step 10)
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },
