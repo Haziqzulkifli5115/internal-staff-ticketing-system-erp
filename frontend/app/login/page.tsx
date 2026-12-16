@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
+import { Logo } from "@/components/icons";
 import { ErrorBox, Spinner } from "@/components/ui";
 import { useAuth } from "@/lib/auth";
 
@@ -38,7 +39,7 @@ function LoginForm() {
 
   return (
     <form className="card auth-card" onSubmit={submit}>
-      <div className="brand big"><span className="brand-mark">PD</span> PartsDesk</div>
+      <div className="brand big"><span className="brand-mark"><Logo size={20} /></span> PartsDesk</div>
       <p className="muted">Tekmotif Auto Components internal help desk</p>
       <ErrorBox error={error} />
       <label>Company e-mail

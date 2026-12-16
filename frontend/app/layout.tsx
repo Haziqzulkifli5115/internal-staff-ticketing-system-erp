@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { ThemeSync } from "@/components/theme";
 import { AuthProvider } from "@/lib/auth";
 import "./globals.css";
 
@@ -11,6 +12,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en">
       <body>
+        <ThemeSync />
         <AuthProvider>{children}</AuthProvider>
       </body>
     </html>
