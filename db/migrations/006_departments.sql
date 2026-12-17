@@ -1,6 +1,3 @@
--- 006: Tekmotif's departments (test data). Management and IT exist for their users;
--- Management does not take tickets.
-
 INSERT INTO departments (code, name, email, handles_tickets) VALUES
     ('ENG', 'Engineering',            'engineering@tekmotif.test', true),
     ('PRD', 'Production',             'production@tekmotif.test',  true),

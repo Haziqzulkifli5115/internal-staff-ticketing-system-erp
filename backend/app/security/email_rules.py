@@ -1,5 +1,3 @@
-"""Which e-mail addresses may sign up: valid format, company domain only, no throwaway mailboxes."""
-
 from pathlib import Path
 
 from email_validator import EmailNotValidError, validate_email
@@ -22,14 +20,12 @@ def normalize_email(address: str) -> str:
 
 
 def check_signup_email(address: str, allowed_domains: set[str] | None = None) -> str:
-    """Return the cleaned address, or raise EmailRejected with a message the user can act on."""
     s = get_settings()
     allowed = s.allowed_domains if allowed_domains is None else allowed_domains
     address = normalize_email(address)
     if len(address) > 254:
         raise EmailRejected("That e-mail address is too long.")
     try:
-        # test_environment allows the made-up .test domain outside production
         result = validate_email(address, check_deliverability=s.email_check_mx and s.is_production,
                                 test_environment=not s.is_production)
     except EmailNotValidError:
@@ -40,3 +36,4 @@ def check_signup_email(address: str, allowed_domains: set[str] | None = None) ->
     if allowed and domain not in allowed:
         raise EmailRejected(f"Use your company e-mail address ({', '.join('@' + d for d in sorted(allowed))}).")
     return result.normalized.lower()
+

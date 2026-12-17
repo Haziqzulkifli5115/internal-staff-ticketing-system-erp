@@ -1,13 +1,3 @@
-"""Write the mock ERP data as the CSV files the "file import" connection reads (README Step 9).
-
-    python scripts/export_erp_csv.py            into ERP_IMPORT_DIR (default data/erp_import)
-    python scripts/export_erp_csv.py --out DIR  somewhere else
-
-In real life the customer's ERP exports these files on a schedule. Here the mock data stands in, so the file
-import can be shown end to end: run this, choose "ERP without an API (file import)" on the ERP connection page,
-press Test connection, then ask a stock question.
-"""
-
 import argparse
 import csv
 import os
@@ -17,8 +7,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ.setdefault("ERP_PROVIDER", "fake")
 
-from app.erp.erpnext import ERPNextAdapter, FakeERPNextAPI  # noqa: E402
-from app.erp.file_import import FILES, import_dir  # noqa: E402
+from app.erp.erpnext import ERPNextAdapter, FakeERPNextAPI
+from app.erp.file_import import FILES, import_dir
 
 
 def main() -> None:
@@ -73,3 +63,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+

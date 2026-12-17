@@ -1,9 +1,3 @@
-"""Setup check: is everything set up and reachable?
-
-Run from the backend folder, with the virtual environment active and Docker running:
-    python check_setup.py
-"""
-
 import smtplib
 import sys
 from email.message import EmailMessage
@@ -19,14 +13,13 @@ def report(ok: bool, name: str, detail: str = "") -> None:
 
 
 def check_erp(s) -> None:
-    """The ERP connection in use (Admin > ERP connection, else .env), tested exactly like the admin page does."""
     from app.erp import registry
     if s.erp_provider == "fake":
         print("  [SKIP] ERP: ERP_PROVIDER=fake (offline test data)")
         return
     try:
         cfg = registry.load_settings()
-    except Exception as error:  # noqa: BLE001
+    except Exception as error:
         report(False, "ERP settings", f"{type(error).__name__}: {error}")
         return
     if cfg.provider == "none":
@@ -35,7 +28,7 @@ def check_erp(s) -> None:
     where = "saved in the web app" if cfg.source == "database" else "from .env"
     try:
         result = registry.build_adapter(cfg).test_connection()
-    except Exception as error:  # noqa: BLE001
+    except Exception as error:
         report(False, f"ERP ({cfg.provider}, {where})", f"{type(error).__name__}: is it running?")
         return
     for check in result.checks:
@@ -43,7 +36,6 @@ def check_erp(s) -> None:
 
 
 def check_database(s) -> None:
-    """Step 3: migrations applied, and the app login is a normal login that row-level security applies to."""
     import psycopg
     from scripts.migrate import MIGRATIONS_DIR
     with psycopg.connect(s.db_owner_conninfo) as conn:
@@ -106,7 +98,6 @@ def check_model(s) -> None:
 def main() -> int:
     print("PartsDesk setup check\n")
 
-    # 1. .env file and settings
     if not ENV_FILE.exists():
         report(False, ".env file", f"not found. Copy .env.example to .env in {ENV_FILE.parent}")
         return 1
@@ -123,7 +114,6 @@ def main() -> int:
         weak.append("JWT_SECRET (at least 32 characters)")
     report(not weak, "Settings", "loaded" if not weak else f"use a longer random value for {', '.join(weak)}")
 
-    # 2. PostgreSQL + extensions
     try:
         import psycopg
         with psycopg.connect(s.db_owner_conninfo) as conn:
@@ -142,7 +132,6 @@ def main() -> int:
             hint = "Is Docker running? Try (in the PartsDesk folder): docker compose up -d"
         report(False, "PostgreSQL", f"{type(error).__name__}: {text}".strip() + f"\n         {hint}")
 
-    # 3. Redis
     try:
         from app.cache import get_redis
         r = get_redis()
@@ -157,7 +146,6 @@ def main() -> int:
             hint = "Is Docker running? Try (in the PartsDesk folder): docker compose up -d"
         report(False, "Redis", f"{name}: {error}\n         {hint}")
 
-    # 4. E-mail (Mailpit in development)
     try:
         msg = EmailMessage()
         msg["From"] = s.smtp_from
@@ -175,14 +163,11 @@ def main() -> int:
     except Exception as error:
         report(False, "E-mail", f"{type(error).__name__}: {error}")
 
-    # 5. The ERP connection (Step 2, chosen in the web app since Step 9): read-only login
     check_erp(s)
 
-    # 6. Embeddings (Step 5) and the chat model (Step 6): one tiny request each
     check_embeddings(s)
     check_model(s)
 
-    # 7. Background worker (Step 8): is one running? A warning, not a failure: it may simply not be started yet.
     if s.jobs_mode.lower() == "inline":
         print("  [SKIP] Worker: JOBS_MODE=inline, the API does the background work itself")
     else:
@@ -206,3 +191,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+

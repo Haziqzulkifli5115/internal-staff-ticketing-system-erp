@@ -1,23 +1,17 @@
-"""The permission table from the proposal (Section 3), checked inside the real database.
-
-Run from the backend folder:  python -m pytest -v
-"""
-
 import pytest
 from psycopg.errors import InsufficientPrivilege
 
-# ---------------------------------------------------------------- who sees which documents
 
 EXPECTED_DOCUMENTS = {
-    None: set(),                                                     # not logged in
+    None: set(),
     "staff_prc": {"general", "prc_dept"},
-    "staff_fin": {"general", "hr_restricted"},                       # named on the restricted HR file
-    "eng": {"general", "qua_tech"},                                  # technical docs from any department
+    "staff_fin": {"general", "hr_restricted"},
+    "eng": {"general", "qua_tech"},
     "rep_prc": {"general", "prc_dept", "prc_conf", "prc_pending"},
     "head_prc": {"general", "prc_dept", "prc_conf", "prc_pending"},
     "head_fin": {"general"},
-    "mgmt": {"general", "prc_dept", "qua_tech", "prc_conf"},         # all approved, except restricted
-    "admin": {"general"},                                            # manages accounts, not content
+    "mgmt": {"general", "prc_dept", "qua_tech", "prc_conf"},
+    "admin": {"general"},
 }
 
 
@@ -29,24 +23,21 @@ def test_documents_each_role_can_see(world, person):
 
 @pytest.mark.parametrize("person, chunks", [("staff_prc", 0), ("eng", 0), ("rep_prc", 1), ("mgmt", 1), (None, 0)])
 def test_ai_search_chunks_follow_their_document(world, person, chunks):
-    """The AI searches chunks, so it can only find what the person asking may read."""
     world.as_user(person)
     rows = world.q("SELECT count(*) AS n FROM document_chunks WHERE document_id = %s", (world.docs["prc_conf"],))
     assert rows[0]["n"] == chunks
 
 
-# ---------------------------------------------------------------- who sees which tickets
-
 EXPECTED_TICKETS = {
     None: set(),
-    "staff_prc": {"tk_fin"},          # own ticket
-    "staff_fin": set(),               # Finance staff, not rep or head
+    "staff_prc": {"tk_fin"},
+    "staff_fin": set(),
     "eng": {"tk_prc"},
-    "rep_prc": {"tk_prc"},            # Procurement queue
+    "rep_prc": {"tk_prc"},
     "head_prc": {"tk_prc"},
-    "head_fin": {"tk_fin"},           # Finance queue
+    "head_fin": {"tk_fin"},
     "mgmt": {"tk_fin", "tk_prc"},
-    "admin": set(),                   # only counts, see test_admin_sees_counts_only
+    "admin": set(),
 }
 
 
@@ -57,7 +48,7 @@ def test_tickets_each_role_can_see(world, person):
 
 
 @pytest.mark.parametrize("person, messages", [
-    ("staff_prc", {"answer"}),                      # requester: no internal notes
+    ("staff_prc", {"answer"}),
     ("head_fin", {"answer", "internal note"}),
     ("mgmt", {"answer", "internal note"}),
 ])
@@ -72,8 +63,6 @@ def test_admin_sees_counts_only(world):
     world.as_user("staff_prc")
     assert world.q("SELECT * FROM ticket_status_summary()") == []
 
-
-# ---------------------------------------------------------------- things that must be refused
 
 def blocked(world, person, query, params=()):
     world.as_user(person)
@@ -156,8 +145,6 @@ def test_nothing_allowed_without_login(world):
             (world.users["staff_prc"],))
 
 
-# ---------------------------------------------------------------- things that must work
-
 def test_requester_can_close_own_ticket(world):
     world.as_user("staff_prc")
     with world.conn.transaction(force_rollback=True):
@@ -193,3 +180,4 @@ def test_project_grant_opens_confidential_until_it_expires(world):
         world.q(grant, (world.users["eng"], world.departments["PRC"], world.users["head_prc"], "yesterday"))
         world.as_user("eng")
         assert "prc_conf" not in world.visible_docs()
+

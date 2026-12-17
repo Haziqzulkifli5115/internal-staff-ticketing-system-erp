@@ -1,16 +1,3 @@
-"""AutoCount adapter: AutoCount's AOTG API (RESTful, through AutoCount's cloud gateway).
-
-How AOTG works: the account book is activated with AOTG, which gives it an API key; an AOTG Client service on
-the PC that hosts AutoCount relays requests from the AOTG cloud server. PartsDesk logs in with
-POST /api/public/v1/TokenAuth/Authenticate {UserName, Password, ApiKey} and sends the access token it gets
-in the "SOTC_AUTH" header, as AutoCount's own examples do.
-
-The read methods available differ per AutoCount version and licence and are listed in the AOTG API reference
-(swagger) of each installation, so their paths are settings ({code} is replaced by the item code). A lookup
-whose path is empty is switched off. Replies are read by trying the usual AutoCount field names
-(ItemCode, Description, BaseUOM, Location, BalQty, DocNo, DeliveryDate ...).
-"""
-
 from urllib.parse import quote
 
 from app.erp.base import READ_ONLY_HINT, ConnectionTest, ErpAdapter, ERPUnavailable, NotSupported
@@ -21,7 +8,6 @@ AUTH_PATH = "/api/public/v1/TokenAuth/Authenticate"
 
 
 def _find(body, key: str):
-    """The first value named `key` (any case) anywhere in a reply: AOTG wraps answers differently."""
     if isinstance(body, dict):
         for k, v in body.items():
             if k.lower() == key.lower():
@@ -39,7 +25,6 @@ def _find(body, key: str):
 
 
 def _rows(body) -> list[dict]:
-    """A list of records, whether the reply is a list or wraps one in result/data/items."""
     if isinstance(body, list):
         return [r for r in body if isinstance(r, dict)]
     if isinstance(body, dict):
@@ -93,7 +78,7 @@ class AutoCountAdapter(ErpAdapter):
         except ERPUnavailable as error:
             if "401" not in str(error):
                 raise
-            self._authenticate()        # the token expired
+            self._authenticate()
             return self.src.call("GET", url)
 
     def _item(self, code: str) -> dict | None:
@@ -187,3 +172,4 @@ def from_settings(values: dict, secrets: dict) -> AutoCountAdapter:
             raise ValueError(f"The {name.replace('_', ' ')} path must start with / and stay on the AOTG server")
     source = HttpSource(values["base_url"], headers={"Content-Type": "application/json"})
     return AutoCountAdapter(source, values["username"], secrets["password"], secrets["book_api_key"], paths)
+

@@ -1,5 +1,3 @@
-"""What the AI is told. Employee text and document text are always wrapped in tags and treated as data."""
-
 TRIAGE_SYSTEM = """You triage internal questions at {company}, a Malaysian car parts manufacturer.
 Decide which department should own the question, how urgent it is, and which live ERP lookups would help.
 
@@ -45,3 +43,4 @@ Subject (the part, product or topic it is about): {subject}
 <sources>
 {sources}
 </sources>"""
+

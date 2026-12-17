@@ -1,9 +1,3 @@
-"""Accounts and login, tested through the real API, database and Redis.
-
-Test accounts are pdtest-...@tekmotif.test and are deleted afterwards. Audit log entries stay (it is add-only).
-Run from the backend folder:  python -m pytest -v tests/test_accounts.py
-"""
-
 import re
 from uuid import uuid4
 
@@ -23,10 +17,7 @@ GOOD_PASSWORD = "Brake-Caliper-Torque-88"
 TEST_EMAIL_PATTERN = "pdtest-%@tekmotif.test"
 
 
-# ---------------------------------------------------------------- helpers
-
 def owner():
-    """Owner connection, for test setup and for reading the outbox (like looking in Mailpit)."""
     return psycopg.connect(get_settings().db_owner_conninfo, row_factory=dict_row, autocommit=True)
 
 
@@ -81,18 +72,15 @@ def client():
 
 @pytest.fixture(autouse=True)
 def fresh_rate_limits():
-    """Tests log in many times from one address; start each test with empty counters."""
     r = get_redis()
     for key in r.scan_iter("rl:*"):
         r.delete(key)
 
 
-# ---------------------------------------------------------------- sign-up and verification
-
 def test_full_signup_flow(client):
     email = new_email()
     assert register(client, email).status_code == 202
-    assert login(client, email).status_code == 403                      # not confirmed yet
+    assert login(client, email).status_code == 403
     token = token_from_last_email(email, "verify_email")
     assert client.post("/auth/verify-email", json={"token": token}).status_code == 200
     resp = login(client, email)
@@ -104,7 +92,7 @@ def test_full_signup_flow(client):
 def test_new_accounts_are_always_staff(client):
     resp = client.post("/auth/register", json={"email": new_email(), "full_name": "Sneaky", "role": "admin",
                                                "password": GOOD_PASSWORD, "department_code": "ENG"})
-    assert resp.status_code == 422                                       # unknown field 'role' refused
+    assert resp.status_code == 422
 
 
 def test_verification_link_works_once(client):
@@ -135,10 +123,8 @@ def test_signup_with_existing_email_reveals_nothing(client):
     assert "already have one" in body and "token=" not in body
 
 
-# ---------------------------------------------------------------- fake and bad e-mail addresses
-
 @pytest.mark.parametrize("address", [
-    "someone@gmail.com",               # not the company domain
+    "someone@gmail.com",
     "not-an-email",
     "two@@tekmotif.test",
     "space in@tekmotif.test",
@@ -154,8 +140,6 @@ def test_disposable_domains_refused_even_when_any_domain_is_allowed():
         check_signup_email("someone@mailinator.com", allowed_domains=set())
     assert check_signup_email("Someone@Example.com", allowed_domains=set()) == "someone@example.com"
 
-
-# ---------------------------------------------------------------- password rules
 
 @pytest.mark.parametrize("password, reason", [
     ("short1!", "at least 12"),
@@ -173,8 +157,6 @@ def test_password_rules_accept_a_good_password():
     assert password_problems(GOOD_PASSWORD, "aisyah@tekmotif.test", "Aisyah Rahman") == []
 
 
-# ---------------------------------------------------------------- login protection
-
 def test_wrong_password_and_unknown_email_look_the_same(client):
     email = make_user()
     wrong = login(client, email, "Wrong-Password-1234")
@@ -187,7 +169,7 @@ def test_account_locks_after_five_wrong_passwords(client):
     email = make_user()
     for _ in range(5):
         assert login(client, email, "Wrong-Password-1234").status_code == 401
-    assert login(client, email).status_code == 401                      # right password, but locked
+    assert login(client, email).status_code == 401
     with owner() as conn:
         user_id = conn.execute("SELECT id FROM users WHERE email = %s", (email,)).fetchone()["id"]
         actions = {r["action"] for r in conn.execute(
@@ -214,18 +196,16 @@ def test_sql_injection_attempts_fail_safely(client, payload):
 
 
 @pytest.mark.parametrize("body", [
-    '{"email": "x@tekmotif.test"',                                      # broken JSON
-    '{"email": ["a"], "password": {"$gt": ""}}',                         # wrong types
-    '{"email": "x@tekmotif.test", "password": "' + "A" * 5000 + '"}',    # oversized
-    '{"email": "x@tekmotif.test", "password": "pw", "is_admin": true}',  # extra field
+    '{"email": "x@tekmotif.test"',
+    '{"email": ["a"], "password": {"$gt": ""}}',
+    '{"email": "x@tekmotif.test", "password": "' + "A" * 5000 + '"}',
+    '{"email": "x@tekmotif.test", "password": "pw", "is_admin": true}',
 ])
 def test_malformed_input_is_refused_without_echo(client, body):
     resp = client.post("/auth/login", content=body, headers={"Content-Type": "application/json"})
     assert resp.status_code == 422
     assert "AAAA" not in resp.text and "$gt" not in resp.text
 
-
-# ---------------------------------------------------------------- sessions and tokens
 
 def test_refresh_gives_new_token_and_old_refresh_token_cannot_be_reused(client):
     email = make_user()
@@ -234,7 +214,6 @@ def test_refresh_gives_new_token_and_old_refresh_token_cannot_be_reused(client):
     stolen = client.cookies.get("pd_refresh")
     again = client.post("/auth/refresh")
     assert again.status_code == 200
-    # A minute later an attacker replays the old refresh token: every session of the user is ended
     with owner() as conn:
         conn.execute("""UPDATE user_sessions SET revoked_at = now() - interval '1 minute'
                         WHERE user_id = (SELECT id FROM users WHERE email = %s) AND revoked_at IS NOT NULL""", (email,))
@@ -250,12 +229,11 @@ def test_two_tabs_refreshing_at_once_is_not_treated_as_theft(client):
     client.cookies.clear()
     login(client, email)
     first_cookie = client.cookies.get("pd_refresh")
-    winner = client.post("/auth/refresh")                 # tab 1
+    winner = client.post("/auth/refresh")
     assert winner.status_code == 200
     client.cookies.clear()
     client.cookies.set("pd_refresh", first_cookie)
-    assert client.post("/auth/refresh").status_code == 401  # tab 2, same old cookie, a moment later
-    # Tab 1's session is untouched
+    assert client.post("/auth/refresh").status_code == 401
     assert client.get("/auth/me", headers=auth(winner.json()["access_token"])).status_code == 200
 
 
@@ -275,8 +253,6 @@ def test_forged_tokens_are_refused(client):
     assert client.get("/auth/me").status_code == 401
 
 
-# ---------------------------------------------------------------- password reset
-
 def test_password_reset_flow(client):
     email = make_user()
     old_session = login(client, email).json()["access_token"]
@@ -284,10 +260,10 @@ def test_password_reset_flow(client):
     token = token_from_last_email(email, "reset_password")
     new_password = "Gearbox-Housing-Cover-410"
     assert client.post("/auth/reset-password", json={"token": token, "new_password": new_password}).status_code == 200
-    assert client.get("/auth/me", headers=auth(old_session)).status_code == 401   # logged out everywhere
-    assert login(client, email).status_code == 401                                 # old password gone
+    assert client.get("/auth/me", headers=auth(old_session)).status_code == 401
+    assert login(client, email).status_code == 401
     assert login(client, email, new_password).status_code == 200
-    assert client.post("/auth/reset-password",                                     # link works once
+    assert client.post("/auth/reset-password",
                        json={"token": token, "new_password": "Another-Good-Pass-77"}).status_code == 400
 
 
@@ -296,8 +272,6 @@ def test_forgot_password_for_unknown_email_looks_the_same(client):
     unknown = client.post("/auth/forgot-password", json={"email": new_email()})
     assert known.status_code == unknown.status_code == 202 and known.json() == unknown.json()
 
-
-# ---------------------------------------------------------------- admin
 
 def test_only_admin_can_manage_users(client):
     staff = login(client, make_user("staff")).json()["access_token"]
@@ -308,12 +282,12 @@ def test_admin_changes_role_and_it_applies_at_once(client):
     admin = login(client, make_user("admin", "IT")).json()["access_token"]
     person_email = make_user("staff", "PRC")
     person = login(client, person_email).json()["access_token"]
-    target = client.get("/admin/users", params={"search": person_email}, headers=auth(admin)).json()[0]
+    target = client.get("/admin/users", params={"search": person_email}, headers=auth(admin)).json()["users"][0]
     resp = client.patch(f"/admin/users/{target['id']}", json={"role": "dept_rep"}, headers=auth(admin))
     assert resp.status_code == 200 and resp.json()["role"] == "dept_rep"
-    assert client.get("/auth/me", headers=auth(person)).json()["role"] == "dept_rep"   # same token, new role
-    client.patch(f"/admin/users/{target['id']}", json={"is_active": False}, headers=auth(admin))
-    assert client.get("/auth/me", headers=auth(person)).status_code == 401             # deactivated: out
+    assert client.get("/auth/me", headers=auth(person)).json()["role"] == "dept_rep"
+    client.post(f"/admin/users/{target['id']}/deactivate", json={"password": GOOD_PASSWORD}, headers=auth(admin))
+    assert client.get("/auth/me", headers=auth(person)).status_code == 401
 
 
 def test_admin_cannot_remove_own_admin_role(client):
@@ -321,3 +295,54 @@ def test_admin_cannot_remove_own_admin_role(client):
     token = login(client, email).json()["access_token"]
     me = client.get("/auth/me", headers=auth(token)).json()
     assert client.patch(f"/admin/users/{me['id']}", json={"role": "staff"}, headers=auth(token)).status_code == 400
+
+
+def test_admin_user_list_is_paged(client):
+    admin = auth(login(client, make_user("admin", "IT")).json()["access_token"])
+    for _ in range(3):
+        make_user("staff", "PRC")
+    first = client.get("/admin/users", params={"search": "pdtest-", "limit": 2}, headers=admin).json()
+    second = client.get("/admin/users", params={"search": "pdtest-", "limit": 2, "offset": 2}, headers=admin).json()
+    assert first["total"] >= 4 and first["limit"] == 2 and len(first["users"]) == 2
+    assert {u["id"] for u in first["users"]}.isdisjoint(u["id"] for u in second["users"])
+    assert client.get("/admin/users", params={"limit": 500}, headers=admin).status_code == 422
+
+
+def test_deactivating_needs_the_admins_password(client):
+    admin = auth(login(client, make_user("admin", "IT")).json()["access_token"])
+    person_email = make_user("staff", "PRC")
+    person = login(client, person_email).json()["access_token"]
+    target = client.get("/admin/users", params={"search": person_email}, headers=admin).json()["users"][0]
+
+    assert client.patch(f"/admin/users/{target['id']}", json={"is_active": False}, headers=admin).status_code == 400
+    wrong = client.post(f"/admin/users/{target['id']}/deactivate", json={"password": "not-my-password"}, headers=admin)
+    assert wrong.status_code == 403
+    assert client.get("/auth/me", headers=auth(person)).status_code == 200
+
+    right = client.post(f"/admin/users/{target['id']}/deactivate", json={"password": GOOD_PASSWORD}, headers=admin)
+    assert right.status_code == 200 and right.json()["is_active"] is False
+    assert client.get("/auth/me", headers=auth(person)).status_code == 401
+    with owner() as conn:
+        actions = [r["action"] for r in conn.execute(
+            "SELECT action FROM audit_log WHERE target_id = %s ORDER BY occurred_at", (target["id"],))]
+    assert "admin.password_check_failed" in actions and "admin.user_changed" in actions
+
+    back = client.patch(f"/admin/users/{target['id']}", json={"is_active": True}, headers=admin)
+    assert back.status_code == 200 and back.json()["is_active"] is True
+
+
+def test_too_many_wrong_admin_passwords_are_stopped(client):
+    admin = auth(login(client, make_user("admin", "IT")).json()["access_token"])
+    target = client.get("/admin/users", params={"search": make_user("staff", "PRC")}, headers=admin).json()["users"][0]
+    url = f"/admin/users/{target['id']}/deactivate"
+    codes = [client.post(url, json={"password": f"guess-{i}"}, headers=admin).status_code for i in range(6)]
+    assert codes[:5] == [403] * 5 and codes[5] == 429
+    assert client.post(url, json={"password": GOOD_PASSWORD}, headers=admin).status_code == 429
+
+
+def test_admin_cannot_deactivate_themselves(client):
+    email = make_user("admin", "IT")
+    token = auth(login(client, email).json()["access_token"])
+    me = client.get("/auth/me", headers=token).json()
+    resp = client.post(f"/admin/users/{me['id']}/deactivate", json={"password": GOOD_PASSWORD}, headers=token)
+    assert resp.status_code == 400

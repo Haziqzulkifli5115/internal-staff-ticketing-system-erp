@@ -1,26 +1,17 @@
-"""Shared test setup.
-
-The database tests log in as the backend's own login (partsdesk_app), so row-level security applies
-exactly as it will in the real system. Everything they create happens inside one transaction that is
-rolled back at the end, so the database is left exactly as it was.
-"""
-
 import os
 from uuid import uuid4
 
-# Tests never call OpenAI or ERPNext: offline, free, repeatable (see app/ai and app/erp)
 os.environ["EMBED_PROVIDER"] = "fake"
-os.environ["LLM_PROVIDER"] = "fake"        # keyword rules instead of a paid model (app/ai/llm.py)
-os.environ["ERP_PROVIDER"] = "fake"        # mock data file instead of a real ERP (app/erp/registry.py)
-os.environ["JOBS_MODE"] = "inline"         # the API does the AI work itself, so tests need no worker (app/jobs.py)
+os.environ["LLM_PROVIDER"] = "fake"
+os.environ["ERP_PROVIDER"] = "fake"
+os.environ["JOBS_MODE"] = "inline"
 
-import psycopg  # noqa: E402
-import pytest  # noqa: E402
-from psycopg.rows import dict_row  # noqa: E402
+import psycopg
+import pytest
+from psycopg.rows import dict_row
 
-from app.config import get_settings  # noqa: E402
+from app.config import get_settings
 
-# key: (role, department code)
 PEOPLE = {
     "staff_prc": ("staff", "PRC"),
     "staff_fin": ("staff", "FIN"),
@@ -34,8 +25,6 @@ PEOPLE = {
 
 
 class World:
-    """A small test company inside the real database, plus helpers to act as each person."""
-
     def __init__(self, conn: psycopg.Connection):
         self.conn = conn
         self.tag = uuid4().hex[:8]
@@ -44,7 +33,6 @@ class World:
         self.tickets: dict[str, str] = {}
         self.departments = {r["code"]: r["id"] for r in conn.execute("SELECT code, id FROM departments")}
 
-    # -- acting as someone
     def as_system(self) -> None:
         self.conn.execute("SELECT set_config('app.user_id', '', true), set_config('app.role', 'system', true)")
 
@@ -56,7 +44,6 @@ class World:
         cur = self.conn.execute(query, params)
         return cur.fetchall() if cur.description else []
 
-    # -- what the current person can see, limited to the test company's rows
     def visible_docs(self) -> set[str]:
         ids = list(self.docs.values())
         rows = self.q("SELECT id FROM documents WHERE id = ANY(%s)", (ids,))
@@ -72,7 +59,6 @@ class World:
         rows = self.q("SELECT body FROM ticket_messages WHERE ticket_id = ANY(%s)", (list(self.tickets.values()),))
         return {r["body"] for r in rows}
 
-    # -- building the test company
     def build(self) -> None:
         self.as_system()
         for key, (role, dept) in PEOPLE.items():
@@ -110,8 +96,8 @@ class World:
                 (self.users[requester], self.departments[dept], f"{name} {self.tag}", self.users.get(assigned)))[0]
             self.tickets[name] = row["id"]
 
-        ticket("tk_fin", "staff_prc", "FIN")                     # staff asks Finance
-        ticket("tk_prc", "eng", "PRC", assigned="rep_prc")       # engineer asks Procurement
+        ticket("tk_fin", "staff_prc", "FIN")
+        ticket("tk_prc", "eng", "PRC", assigned="rep_prc")
         self.q("INSERT INTO ticket_messages (ticket_id, author_type, body) VALUES (%s, 'ai', 'answer')",
                (self.tickets["tk_fin"],))
         self.q("""INSERT INTO ticket_messages (ticket_id, author_type, body, is_internal)
@@ -137,10 +123,10 @@ def world():
 
 @pytest.fixture(autouse=True)
 def isolated(request):
-    """Each test runs in its own savepoint, so one failing test cannot break the ones after it."""
     if "world" not in request.fixturenames:
         yield
         return
     w = request.getfixturevalue("world")
     with w.conn.transaction(force_rollback=True):
         yield
+

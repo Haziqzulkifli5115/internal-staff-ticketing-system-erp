@@ -1,9 +1,3 @@
-"""Account logic: sign-up, e-mail verification, login, sessions, password reset.
-
-Everything here runs as 'system' (no user is logged in yet), inside one transaction per call:
-either all of it happens (user + token + e-mail in the outbox) or none of it does.
-"""
-
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -55,7 +49,6 @@ def public_user(row: dict) -> dict:
 
 
 def _issue_token(conn, user_id: UUID, purpose: str, hours: int) -> str:
-    # Only the newest link of each kind works
     conn.execute("UPDATE auth_tokens SET used_at = now() WHERE user_id = %s AND purpose = %s AND used_at IS NULL",
                  (user_id, purpose))
     token = new_secret_token()
@@ -92,15 +85,12 @@ def _ip(client: Client) -> str | None:
     return clean_ip(client.ip)
 
 
-# ---------------------------------------------------------------- sign-up and verification
-
 def list_departments() -> list[dict]:
     with system_db() as conn:
         return conn.execute("SELECT code, name FROM departments ORDER BY name").fetchall()
 
 
 def register(email: str, full_name: str, password: str, department_code: str, client: Client) -> None:
-    """Same answer whether or not the e-mail already has an account, so nobody can probe for accounts."""
     try:
         email = check_signup_email(email)
     except EmailRejected as error:
@@ -149,11 +139,7 @@ def verify_email(token: str, client: Client) -> None:
               target_id=user["id"], ip=client.ip)
 
 
-# ---------------------------------------------------------------- login and sessions
-
 def login(email: str, password: str, client: Client) -> Session:
-    """Failed attempts are saved BEFORE the error is raised: raising inside the transaction would roll
-    back the failure counter, the lockout and the audit entry, and brute-force protection would not work."""
     s = get_settings()
     email = normalize_email(email)
     error: AuthError | None = None
@@ -185,7 +171,6 @@ def login(email: str, password: str, client: Client) -> Session:
                       ip=client.ip, details={"reason": "wrong_password", "failures": failures})
             error = AuthError(status.HTTP_401_UNAUTHORIZED, LOGIN_FAILED)
         elif user["email_verified_at"] is None:
-            # The password is right, so saying this reveals nothing to an attacker
             error = AuthError(status.HTTP_403_FORBIDDEN,
                               "Confirm your e-mail address first. Check your inbox, or ask for a new link.")
         else:
@@ -201,10 +186,6 @@ def login(email: str, password: str, client: Client) -> Session:
 
 
 def refresh(refresh_token: str | None, client: Client) -> Session:
-    """Swap a refresh token for a new pair. Each refresh token works once.
-
-    If an already-used token comes back, someone may have stolen it: every session of that user is ended.
-    """
     if not refresh_token:
         raise AuthError(status.HTTP_401_UNAUTHORIZED, "Please log in.")
     error: AuthError | None = None
@@ -220,8 +201,6 @@ def refresh(refresh_token: str | None, client: Client) -> Session:
         if old is None:
             error = AuthError(status.HTTP_401_UNAUTHORIZED, "Please log in.")
         elif old["revoked_at"] is not None and old["just_rotated"]:
-            # Two tabs (or React's double start-up in development) refreshed at the same moment.
-            # A race, not theft: refuse this one quietly; the browser already has the new cookie.
             error = AuthError(status.HTTP_401_UNAUTHORIZED, "Please log in.")
         elif old["revoked_at"] is not None:
             conn.execute("UPDATE user_sessions SET revoked_at = now() WHERE user_id = %s AND revoked_at IS NULL",
@@ -252,8 +231,6 @@ def logout(session_id: UUID, everywhere: bool, user_id: UUID, client: Client) ->
               target_id=user_id, ip=client.ip)
 
 
-# ---------------------------------------------------------------- password reset
-
 def forgot_password(email: str, client: Client) -> None:
     with system_db() as conn:
         user = conn.execute("SELECT id, full_name, email::text AS email FROM users WHERE email = %s AND is_active",
@@ -271,7 +248,6 @@ def reset_password(token: str, new_password: str, client: Client) -> None:
         problems = password_problems(new_password, user["email"], user["full_name"])
         if problems:
             raise AuthError(status.HTTP_422_UNPROCESSABLE_CONTENT, " ".join(problems))
-        # A working reset link proves the mailbox, so it also confirms the e-mail and lifts a lockout
         conn.execute("""UPDATE users SET password_hash = %s, failed_login_count = 0, locked_until = NULL,
                         email_verified_at = coalesce(email_verified_at, now()) WHERE id = %s""",
                      (hash_password(new_password), user["id"]))
@@ -281,3 +257,4 @@ def reset_password(token: str, new_password: str, client: Client) -> None:
         queue_email(conn, "reset_password", user["email"], subject, body)
         audit(conn, "auth.password_reset", actor_id=user["id"], actor_role=user["role"], target_type="user",
               target_id=user["id"], ip=client.ip)
+

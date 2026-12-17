@@ -1,18 +1,3 @@
-"""Odoo adapter: Odoo's JSON-2 API (Odoo 19 and newer).
-
-Every call is POST /json/2/<model>/<method> with "Authorization: bearer <API key>" and, when the server
-hosts several databases, "X-Odoo-Database". Only `search_read` and `has_access` are called: reading.
-
-Odoo model           PartsDesk
-product.product      Item (default_code = item code)
-stock.quant          StockLine (internal locations only)
-purchase.order(.line) PurchaseOrder
-mrp.production       WorkOrder (needs the Manufacturing app)
-mrp.bom(.line)       Bom, part cost from the components' cost (standard_price)
-product.supplierinfo Price (vendor prices), plus the product's sales price
-sale.order(.line)    SalesOrder
-"""
-
 from app.erp.base import ALL_TOOLS, READ_ONLY_HINT, ConnectionTest, ErpAdapter, ERPUnavailable
 from app.erp.http import HttpSource, day, num
 from app.erp.models import (Bom, BomLine, Item, MaterialNeed, OrderLine, Price, PurchaseOrder, SalesOrder,
@@ -27,7 +12,6 @@ SO_STATES = {"draft": "quotation", "sent": "quotation sent", "sale": "confirmed"
 
 
 def _name(many2one) -> str:
-    """Odoo returns links as [id, "Display name"]."""
     return many2one[1] if isinstance(many2one, list) and len(many2one) > 1 else ""
 
 
@@ -96,7 +80,6 @@ class OdooAdapter(ErpAdapter):
 
     @staticmethod
     def _code_of(product_link) -> str:
-        """'[RM-FST-M10B] Hex bolt' -> 'RM-FST-M10B' (Odoo shows the internal reference in brackets)."""
         text = _name(product_link)
         return text[1:text.index("]")] if text.startswith("[") and "]" in text else text
 
@@ -151,7 +134,7 @@ class OdooAdapter(ErpAdapter):
         comp_ids = sorted({_id(ln["product_id"]) for ln in lines})
         cost = {c["id"]: num(c.get("standard_price")) for c in
                 self._read("product.product", [["id", "in", comp_ids]], ["id", "standard_price"], len(comp_ids) or 1)}
-        per = num(b.get("product_qty")) or 1            # a BOM can be written for e.g. 100 pieces
+        per = num(b.get("product_qty")) or 1
         out = [BomLine(self._code_of(ln["product_id"]), num(ln.get("product_qty")) / per,
                        round(num(ln.get("product_qty")) / per * cost.get(_id(ln["product_id"]), 0), 4)) for ln in lines]
         return Bom(number=b.get("code") or f"BOM {b['id']}", item_code=code, lines=out,
@@ -217,3 +200,4 @@ def from_settings(values: dict, secrets: dict) -> OdooAdapter:
     if values.get("database"):
         headers["X-Odoo-Database"] = values["database"]
     return OdooAdapter(HttpSource(values["base_url"], headers=headers), values.get("currency") or "MYR")
+

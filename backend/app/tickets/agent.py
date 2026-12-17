@@ -1,19 +1,3 @@
-"""The PartsDesk agent: a LangGraph state graph that handles one new ticket.
-
-    guard -> triage -> gather -> draft -> decide -> answer
-                          \\_______________/      \\-> escalate
-
-guard    check the question for attempts to instruct the AI (no model involved)
-triage   model: department, priority, category, which ERP lookups would help
-gather   search the documents the REQUESTER may read; run the ERP lookups the requester's role allows
-draft    model: answer only from those sources, with citations, or say what is missing
-decide   plain code, not the model: answer only if every rule passes, otherwise escalate
-answer   save the answer with its sources
-escalate route to the department, set the response deadline, e-mail the reps with the facts found
-
-The model never decides on its own what data to fetch or who may see it; the code does.
-"""
-
 import html
 import logging
 from typing import TypedDict
@@ -70,19 +54,16 @@ class TicketState(TypedDict, total=False):
     reasons: list[str]
 
 
-# ---------------------------------------------------------------- nodes
-
 def guard(state: TicketState) -> dict:
     text = f"{state['subject']}\n{state['question']}"
     return {"suspicious": bool(_INJECTION.search(text))}
 
 
 def _erp_tools_text() -> str:
-    """Only offer the AI the lookups this installation's ERP can answer."""
     try:
         tools = [t for t in ALL_TOOLS if t in get_erp().capabilities]
     except ERPUnavailable:
-        tools = list(ALL_TOOLS)          # the lookup itself will report the ERP as unavailable
+        tools = list(ALL_TOOLS)
     if not tools:
         return "- none: no ERP is connected, so always return an empty list of ERP lookups"
     return "\n".join(f"- {t}: {TOOL_HELP[t]}" for t in tools)
@@ -95,7 +76,7 @@ def triage(state: TicketState) -> dict:
     except Exception as error:
         log.warning("Triage failed for ticket %s: %s", state["ticket_id"], error)
         return {"triage": None, "triage_error": type(error).__name__}
-    if result.department_code not in DEPARTMENT_SCOPE:   # the model must pick from the list
+    if result.department_code not in DEPARTMENT_SCOPE:
         result.department_code = state.get("department_hint") or "IT"
     return {"triage": result, "triage_error": None}
 
@@ -106,12 +87,10 @@ def gather(state: TicketState) -> dict:
     query = f"{state['subject']} {state['question']}"
     handling = state["triage"].department_code
     try:
-        hits = search(state["requester_id"], query, limit=8)   # as the requester: access rules apply
+        hits = search(state["requester_id"], query, limit=8)
     except Exception as error:
         log.warning("Search failed for ticket %s: %s", state["ticket_id"], error)
         hits = []
-    # The handling department's staff will read this ticket too, so only use what they may also see:
-    # general documents, or documents of that department. Restricted documents are never given to the AI.
     hits = [h for h in hits if h.sensitivity == "general"
             or (h.department_code == handling and h.sensitivity in ("department", "confidential"))][:6]
     erp = run_lookups(state["triage"].erp_lookups, state["role"], state["dept_code"], handling)
@@ -147,7 +126,6 @@ def draft(state: TicketState) -> dict:
 
 
 def decide(state: TicketState) -> dict:
-    """Plain rules. Every one must pass for the AI to answer by itself."""
     s = get_settings()
     reasons = []
     t, d = state.get("triage"), state.get("draft")
@@ -184,7 +162,7 @@ def _classification(conn, state: TicketState) -> str:
     t = state.get("triage")
     if t:
         dept_code, priority = t.department_code, t.priority
-    else:   # no AI: sort by keywords (app/tickets/routing.py), then the requester's suggestion, then IT
+    else:
         dept_code = (guess_department(state.get("subject", ""), state.get("question", ""))
                      or state.get("department_hint") or "IT")
         priority = guess_priority(state.get("subject", ""), state.get("question", ""))
@@ -252,7 +230,6 @@ def escalate(state: TicketState) -> dict:
         message_id = conn.execute(
             "INSERT INTO ticket_messages (ticket_id, author_type, body) VALUES (%s, 'ai', %s) RETURNING id",
             (state["ticket_id"], body)).fetchone()["id"]
-        # Keep what was found, so the department starts with the facts (the requester may see all of it)
         _save_sources(conn, message_id, state.get("sources", []), None)
         conn.execute("INSERT INTO ticket_events (ticket_id, event_type, data) VALUES (%s, 'escalated', %s)",
                      (state["ticket_id"], Jsonb({"department": dept_code, "reasons": state["reasons"]})))
@@ -275,8 +252,6 @@ def escalate(state: TicketState) -> dict:
                         f"Open it: {settings.frontend_url}/tickets/{state['ticket_id']}", state["ticket_id"])
     return {}
 
-
-# ---------------------------------------------------------------- graph
 
 def _after_gather(state: TicketState) -> str:
     return "decide" if state.get("suspicious") or state.get("triage") is None else "draft"
@@ -302,7 +277,6 @@ _graph = None
 
 
 def process_ticket(ticket_id: UUID, department_hint: str | None = None) -> str | None:
-    """Run the agent on a new ticket. Never raises: if anything breaks, the ticket goes to people."""
     global _graph
     _graph = _graph or build_graph()
     with system_db() as conn:
@@ -328,7 +302,6 @@ def process_ticket(ticket_id: UUID, department_hint: str | None = None) -> str |
 
 
 def hand_to_people(state: TicketState, reason: str) -> str:
-    """Send the ticket to a department without the AI (suggested department, or IT)."""
     fallback = {**state, "triage": None, "triage_error": reason, "sources": [], "erp": ErpResult(), "reasons": [reason]}
     try:
         escalate(fallback)
@@ -339,7 +312,6 @@ def hand_to_people(state: TicketState, reason: str) -> str:
 
 
 def _last_resort(ticket_id: UUID, department_hint: str | None) -> None:
-    """Simplest possible hand-over, so a ticket can never stay stuck at 'new'."""
     try:
         with system_db() as conn:
             conn.execute(
@@ -351,3 +323,4 @@ def _last_resort(ticket_id: UUID, department_hint: str | None) -> None:
                          (ticket_id, Jsonb({"reasons": ["the AI assistant had a technical problem"]})))
     except Exception:
         log.exception("Last-resort hand-over failed for ticket %s", ticket_id)
+

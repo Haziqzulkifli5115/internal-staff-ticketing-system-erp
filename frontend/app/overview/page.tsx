@@ -7,7 +7,6 @@ import { ErrorBox, Spinner } from "@/components/ui";
 import { api } from "@/lib/api";
 import { Ticket, isOverdue } from "@/lib/types";
 
-/** Management sees every department; a department head sees their own. */
 export default function OverviewPage() {
   const [tickets, setTickets] = useState<Ticket[] | null>(null);
   const [error, setError] = useState<unknown>(null);

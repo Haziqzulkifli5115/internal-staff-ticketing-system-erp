@@ -1,10 +1,3 @@
-"""Outgoing e-mail.
-
-Requests only write e-mails into the email_outbox table, inside the same transaction as the change that
-caused them. send_pending() then delivers them. If the mail server is down, the e-mail stays in the
-outbox and is retried with growing gaps (1, 2, 4, 8 minutes), up to 5 attempts.
-"""
-
 import logging
 import smtplib
 from email.message import EmailMessage
@@ -42,7 +35,6 @@ def _smtp_send(to: str, subject: str, body: str) -> None:
 
 
 def send_pending(max_emails: int = 50) -> int:
-    """Send what is due. Safe to run from several workers at once (SKIP LOCKED)."""
     sent = 0
     for _ in range(max_emails):
         with system_db() as conn:
@@ -54,7 +46,7 @@ def send_pending(max_emails: int = 50) -> int:
                 break
             try:
                 _smtp_send(row["to_address"], row["subject"], row["body_text"])
-            except Exception as error:  # any SMTP or network problem: retry later
+            except Exception as error:
                 log.warning("E-mail %s not sent: %s", row["id"], error)
                 conn.execute(
                     """UPDATE email_outbox SET status = 'failed', attempts = attempts + 1, last_error = %s,
@@ -68,8 +60,8 @@ def send_pending(max_emails: int = 50) -> int:
 
 
 def send_pending_quietly() -> None:
-    """For FastAPI background tasks: never raise into the request that queued the e-mail."""
     try:
         send_pending()
     except Exception:
         log.exception("Sending queued e-mails failed; they stay in the outbox for the next run")
+

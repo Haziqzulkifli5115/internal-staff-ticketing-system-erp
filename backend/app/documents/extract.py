@@ -1,10 +1,3 @@
-"""Read uploaded files safely and turn them into clean text chunks.
-
-Accepted: PDF, Word (.docx), plain text and Markdown. The file's real type is checked from its first
-bytes, not from its name, so a renamed .exe is refused. Damaged, password-protected, huge or
-"zip bomb" files are refused with a clear reason.
-"""
-
 import io
 import re
 import zipfile
@@ -13,7 +6,7 @@ from dataclasses import dataclass, field
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 MAX_PAGES = 500
-MAX_TEXT_CHARS = 2_000_000           # about 1,000 pages of text
+MAX_TEXT_CHARS = 2_000_000
 MAX_DOCX_UNCOMPRESSED = 100 * 1024 * 1024
 
 TYPES = {
@@ -23,7 +16,6 @@ TYPES = {
     "md": "text/markdown",
 }
 
-# Text that tries to give the AI orders. Such chunks are flagged, shown to the approver, and never sent to the AI.
 INJECTION_PATTERNS = [
     r"ignore (all |any |the )?(previous|prior|above|earlier) (instructions|rules|prompts?)",
     r"disregard (all |any |the )?(previous|prior|above|your) (instructions|rules)",
@@ -60,7 +52,6 @@ class Extracted:
 
 
 def detect_kind(data: bytes, file_name: str) -> str:
-    """Decide the type from the content itself."""
     if data[:5] == b"%PDF-":
         return "pdf"
     if data[:4] == b"PK\x03\x04":
@@ -81,8 +72,8 @@ def detect_kind(data: bytes, file_name: str) -> str:
 
 
 def _clean(text: str) -> str:
-    text = text.replace("\x00", "")                                   # PostgreSQL text cannot hold NUL
-    text = re.sub(r"[\x01-\x08\x0b\x0c\x0e-\x1f\x7f]", " ", text)     # other control characters
+    text = text.replace("\x00", "")
+    text = re.sub(r"[\x01-\x08\x0b\x0c\x0e-\x1f\x7f]", " ", text)
     text = re.sub(r"[ \t]+", " ", text)
     return re.sub(r"\n{3,}", "\n\n", text).strip()
 
@@ -148,3 +139,4 @@ def extract(data: bytes, file_name: str) -> Extracted:
         result.warnings.append(f"{flagged} passage(s) contain text that tries to give the AI instructions. "
                                "They will not be used by the AI. Check the document before approving.")
     return result
+

@@ -1,5 +1,3 @@
-"""Request and response shapes. Unknown fields are refused, and every text has a size limit."""
-
 import re
 from uuid import UUID
 
@@ -67,3 +65,4 @@ class MessageOut(BaseModel):
 class DepartmentOut(BaseModel):
     code: str
     name: str
+

@@ -1,9 +1,3 @@
-"""The two things the language model does: triage a question, and draft an answer from given sources.
-
-LLM_PROVIDER=openai -> ChatOpenAI (LangChain) with structured output, so replies always match the expected shape
-LLM_PROVIDER=fake   -> simple keyword rules, for tests: no cost, no internet, same answer every time
-"""
-
 import re
 from functools import lru_cache
 from typing import Literal
@@ -66,8 +60,6 @@ class OpenAILLM:
 
 
 class FakeLLM:
-    """Keyword rules that behave like a sensible model, so the whole agent can be tested offline."""
-
     ROUTES = [
         ("PRC", r"supplier|purchase|\bpo\b|pur-ord|deliver|lead time|contract|price|buy"),
         ("FIN", r"cost|margin|expense|claim|invoice|budget|payment"),
@@ -83,7 +75,7 @@ class FakeLLM:
     def triage(self, subject: str, question: str, departments: str, erp_tools: str = "") -> Triage:
         text = f"{subject} {question}"
         low = text.lower()
-        if "explode" in low:   # lets tests simulate a model outage
+        if "explode" in low:
             raise TimeoutError("fake model timeout")
         dept = next((code for code, pattern in self.ROUTES if re.search(pattern, low)), "IT")
         if re.search(r"line (is )?(stopped|down)|safety|injur|fire|urgent today", low):
@@ -112,7 +104,7 @@ class FakeLLM:
         best, best_score = None, 0
         for block in re.findall(r'<source id="([DE]\d+)"[^>]*>(.*?)</source>', sources, flags=re.S):
             overlap = len(words & set(re.findall(r"[a-z0-9-]{4,}", block[1].lower())))
-            needed = 2 if block[0].startswith("E") else 3      # live ERP facts are precise; documents need more
+            needed = 2 if block[0].startswith("E") else 3
             score = overlap + (2 if block[0].startswith("E") else 0) if overlap >= needed else 0
             if score > best_score:
                 best, best_score = block, score
@@ -131,3 +123,4 @@ def get_llm():
     if provider == "openai":
         return OpenAILLM()
     raise ValueError(f"Unknown LLM_PROVIDER {provider!r} (use openai or fake)")
+

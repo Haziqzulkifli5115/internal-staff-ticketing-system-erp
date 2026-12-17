@@ -1,6 +1,3 @@
-# PartsDesk restore: puts a backup made by backup.ps1 back. EVERYTHING in the database is replaced.
-#   .\deploy\restore.ps1 backups\partsdesk-20261216-0900.dump
-# Stop the API and worker first:  docker compose -f docker-compose.yml -f docker-compose.app.yml stop api worker
 param([Parameter(Mandatory = $true)][string]$DumpFile)
 $ErrorActionPreference = "Stop"
 Set-Location (Split-Path $PSScriptRoot -Parent)

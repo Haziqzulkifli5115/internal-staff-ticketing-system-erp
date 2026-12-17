@@ -24,7 +24,6 @@ export function Spinner({ label = "Loading" }: { label?: string }) {
   );
 }
 
-/** Shows an API error the way the user can act on it, including which fields were wrong. */
 export function ErrorBox({ error }: { error: unknown }) {
   if (!error) return null;
   const err = error instanceof ApiError ? error : null;

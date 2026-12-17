@@ -1,17 +1,3 @@
-"""SQL Account adapter: eStream's SQL Accounting REST API (https://api.sql.my).
-
-Requests are signed with AWS Signature Version 4 (region ap-southeast-1, service execute-api) using the access
-key and secret key that SQL Account generates for an API user (Tools › Maintain User › More › API Secret
-Key). The PC running SQL Account must be online for the API to answer. At most 50 records come per call.
-
-SQL Account API          PartsDesk
-/stockitem               Item, Price (reference cost and price, prices per unit of measure), and the
-                         stock balance when the reply carries it (otherwise stock questions go to people)
-
-SQL Account's API offers sales and purchase *invoices*, not open orders, so purchase orders, work orders,
-BOMs and sales orders are not offered.
-"""
-
 import hashlib
 import hmac
 from datetime import UTC, datetime
@@ -24,8 +10,6 @@ from app.erp.http import HttpSource, num, pick
 
 
 class SigV4:
-    """Adds an AWS Signature Version 4 to a request, as SQL Account's API requires."""
-
     def __init__(self, access_key: str, secret_key: str, region: str, service: str):
         self.access_key, self.secret_key, self.region, self.service = access_key, secret_key, region, service
 
@@ -38,7 +22,7 @@ class SigV4:
         amz_date, date = now.strftime("%Y%m%dT%H%M%SZ"), now.strftime("%Y%m%d")
         url = request.url
         raw = url.raw_path.split(b"?")[0].decode() if isinstance(url.raw_path, bytes) else str(url.raw_path).split("?")[0]
-        path = quote(raw or "/", safe="/~")   # the path as sent, encoded once more (non-S3 SigV4 rule)
+        path = quote(raw or "/", safe="/~")
         query = "&".join(f"{quote(k, safe='-_.~')}={quote(v, safe='-_.~')}"
                          for k, v in sorted(url.params.multi_items()))
         payload = hashlib.sha256(request.content or b"").hexdigest()
@@ -77,7 +61,6 @@ class SqlAccountAdapter(ErpAdapter):
         self.src = source
 
     def _item(self, code: str) -> dict | None:
-        # "/stockitem/*?code=" returns one record with its detail lines; the plain list is the fallback
         for path in ("/stockitem/*", "/stockitem/"):
             try:
                 rows = _rows(self.src.call("GET", path, params={"code": code}))
@@ -140,3 +123,4 @@ def from_settings(values: dict, secrets: dict) -> SqlAccountAdapter:
                    values.get("service") or "execute-api")
     return SqlAccountAdapter(HttpSource(values["base_url"], headers={"Accept": "application/json"},
                                         before_request=signer))
+

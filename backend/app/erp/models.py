@@ -1,10 +1,3 @@
-"""The common format: what PartsDesk understands about ERP data, whatever ERP it came from.
-
-Every adapter (app/erp/erpnext.py today; SAP, Odoo and others as designed in docs/ERP_INTEGRATION.md)
-translates its ERP's records into these, so the agent, the access rules and the tests never depend on how
-one particular ERP names its fields. Dates are ISO strings (YYYY-MM-DD); amounts are in `currency`.
-"""
-
 from dataclasses import dataclass, field
 
 
@@ -12,7 +5,7 @@ from dataclasses import dataclass, field
 class Item:
     code: str
     name: str
-    uom: str = ""                     # unit of measure, e.g. Kg, Nos
+    uom: str = ""
 
 
 @dataclass
@@ -27,7 +20,7 @@ class StockLine:
 class OrderLine:
     item_code: str
     qty: float
-    rate: float | None = None         # unit price: confidential, shown only to those allowed
+    rate: float | None = None
     received_qty: float = 0
 
 
@@ -37,7 +30,7 @@ class PurchaseOrder:
     supplier: str
     ordered_on: str | None
     due_on: str | None
-    status: str                       # in words, e.g. "to receive", "submitted (open)"
+    status: str
     received_pct: float
     lines: list[OrderLine] = field(default_factory=list)
 
@@ -63,7 +56,7 @@ class WorkOrder:
 class BomLine:
     item_code: str
     qty: float
-    amount: float | None = None       # material cost of this line: confidential
+    amount: float | None = None
 
 
 @dataclass
@@ -76,7 +69,7 @@ class Bom:
 
 @dataclass
 class Price:
-    price_list: str                   # e.g. "Standard Buying", "Standard Selling"
+    price_list: str
     amount: float
     currency: str = "MYR"
     supplier: str | None = None
@@ -89,3 +82,4 @@ class SalesOrder:
     deliver_by: str | None
     status: str
     lines: list[OrderLine] = field(default_factory=list)
+

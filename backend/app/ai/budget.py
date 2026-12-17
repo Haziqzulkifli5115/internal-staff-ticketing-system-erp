@@ -1,15 +1,3 @@
-"""Daily caps on AI use, so one person (or a bug, or an attacker with a stolen login) cannot run up the
-OpenAI bill.
-
-Two counters per day, in the company's time zone:
-  * per person: AI_USER_DAILY_LIMIT tickets the AI may work on for them (more go straight to people)
-  * company:    AI_DAILY_LIMIT tickets in total
-
-Over a cap nothing breaks: the ticket simply goes to the department without the AI. If Redis is down the
-AI is allowed (and it is logged), because tickets must keep flowing; the per-person ticket rate limit
-still applies.
-"""
-
 import logging
 from datetime import datetime
 from uuid import UUID
@@ -28,7 +16,6 @@ def _today() -> str:
 
 
 def take(user_id: UUID | str) -> str | None:
-    """Use one AI run for this person. Returns None if allowed, otherwise the reason it is not."""
     s = get_settings()
     day = _today()
     user_key, company_key = f"ai:user:{user_id}:{day}", f"ai:company:{day}"
@@ -55,3 +42,4 @@ def used_today() -> int:
         return int(get_redis().get(f"ai:company:{_today()}") or 0)
     except redis.RedisError:
         return -1
+

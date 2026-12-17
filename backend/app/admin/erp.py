@@ -1,11 +1,3 @@
-"""Admin › ERP connection: choose this installation's ERP (or none), fill in its settings, test it.
-
-Each ERP declares its own fields (app/erp/registry.py). Secrets never leave the server: they are stored
-encrypted (app/security/secrets.py) and the page only learns whether each is set. Testing reports which
-checks passed, never the ERP's raw replies, so this page cannot be used to read other systems on the
-network. Every change and test is in the audit log.
-"""
-
 import json
 from datetime import datetime
 
@@ -61,7 +53,7 @@ class ConnectionIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     provider: str = Field(pattern=r"^[a-z0-9_]{2,30}$")
     values: dict[str, str | bool | int | float] = Field(default_factory=dict, max_length=30)
-    secrets: dict[str, str] = Field(default_factory=dict, max_length=10)   # only those being changed
+    secrets: dict[str, str] = Field(default_factory=dict, max_length=10)
 
 
 class Check(BaseModel):
@@ -83,7 +75,7 @@ def _out(cfg: registry.ConnectionSettings) -> ConnectionOut:
         adapter = registry.build_adapter(cfg)
         caps = sorted(adapter.capabilities, key=ALL_TOOLS.index)
         as_of = adapter.as_of
-    except Exception:  # noqa: BLE001 - incomplete settings: shown, not fatal
+    except Exception:
         pass
     secret_names = [f["name"] for f in spec["fields"] if f["kind"] == "secret"]
     return ConnectionOut(provider=cfg.provider, label=spec["label"], status=spec["status"], values=cfg.values,
@@ -149,15 +141,16 @@ def test_connection(request: Request, body: ConnectionIn | None = None, admin: C
         result = registry.build_adapter(cfg).test_connection()
         checks = [Check(name=c.name, ok=c.ok, detail=c.detail[:300], warn=c.warn) for c in result.checks]
         ok = result.ok
-    except Exception as error:  # noqa: BLE001 - e.g. an address that is not a web server
+    except Exception as error:
         checks = [Check(name="Connection", ok=False, detail=f"could not connect ({type(error).__name__})")]
         ok = False
     summary = "; ".join(f"{c.name}: {'ok' if c.ok else 'failed'}" for c in checks)[:1000]
     with system_db() as conn:
-        if body is None:   # only a test of the saved settings is remembered on the page
+        if body is None:
             conn.execute("UPDATE erp_connection SET last_test_at = now(), last_test_ok = %s, last_test_detail = %s "
                          "WHERE id = 1", (ok, summary))
         audit(conn, "erp.connection_tested", actor_id=admin.id, actor_role=admin.role, target_type="erp_connection",
               target_id="1", ip=client_of(request).ip,
               details={"provider": cfg.provider, "ok": ok, "unsaved": body is not None, "checks": summary})
     return TestOut(ok=ok, checks=checks)
+

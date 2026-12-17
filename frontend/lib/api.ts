@@ -1,9 +1,3 @@
-// Talks to the PartsDesk API.
-//
-// The access token lives only in memory (never localStorage), so a malicious script cannot read it from
-// storage. Staying logged in is done by the refresh cookie, which is httpOnly: page scripts cannot read it.
-// When the access token expires (15 minutes) the next call gets a 401, refreshes once, and retries.
-
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 export type Role = "staff" | "engineer" | "dept_rep" | "dept_head" | "management" | "admin";
@@ -47,14 +41,12 @@ export function whenLoggedOut(callback: () => void) {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Get a new access token from the refresh cookie. Only one refresh runs at a time. */
 export function refreshSession(): Promise<Session | null> {
   if (!refreshing) {
     refreshing = (async () => {
       try {
         let resp = await fetch(`${API_URL}/auth/refresh`, { method: "POST", credentials: "include" });
         if (resp.status === 401) {
-          // Another tab may have just refreshed and set a new cookie; try once more with it
           await sleep(400);
           resp = await fetch(`${API_URL}/auth/refresh`, { method: "POST", credentials: "include" });
         }
@@ -121,7 +113,6 @@ export async function api<T>(path: string, { method = "GET", json, form, retry =
   return (await resp.json()) as T;
 }
 
-/** Download a file that needs the login token (e.g. an approved document). */
 export async function downloadFile(path: string, fileName: string) {
   const resp = await fetch(`${API_URL}${path}`, {
     headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},

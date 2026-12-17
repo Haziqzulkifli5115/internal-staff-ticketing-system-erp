@@ -1,10 +1,3 @@
-"""ERPNext adapter: the working example of an ERP connection (docs/ERP_INTEGRATION.md has the others).
-
-ERPNextAPI talks to ERPNext's REST API with a token for the 'PartsDesk Read Only' user (scripts/seed_erp.py
-creates it), so even a bug here cannot change ERP data. Answers are cached in Redis for a few minutes, so a
-burst of questions does not hammer the ERP. ERPNextAdapter turns ERPNext's records into the common format.
-"""
-
 import hashlib
 import json
 import logging
@@ -25,11 +18,8 @@ CACHE_SECONDS = 300
 
 
 class ERPNextAPI:
-    """Raw ERPNext REST calls. Returns ERPNext's own JSON."""
-
     def __init__(self, base_url: str, api_key: str, api_secret: str):
         self.base_url = base_url.rstrip("/")
-        # Cache entries belong to this ERP: switching ERP never shows the old one's data
         self.cache_prefix = "erp:" + hashlib.sha256(self.base_url.encode()).hexdigest()[:12] + ":"
         self.http = httpx.Client(base_url=self.base_url, timeout=httpx.Timeout(8.0, connect=3.0),
                                  follow_redirects=False,
@@ -45,7 +35,7 @@ class ERPNextAPI:
             except redis.RedisError:
                 pass
         last_error: Exception | None = None
-        for _ in range(2):   # one retry
+        for _ in range(2):
             try:
                 resp = self.http.get(path, params=params)
                 if resp.status_code == 404:
@@ -61,7 +51,7 @@ class ERPNextAPI:
             except (httpx.HTTPError, ValueError) as error:
                 last_error = error
                 if isinstance(error, httpx.HTTPStatusError) and error.response.status_code in (401, 403):
-                    break   # a refused login does not get better by retrying
+                    break
         log.warning("ERPNext request %s failed: %s", path, type(last_error).__name__)
         raise ERPUnavailable(type(last_error).__name__)
 
@@ -74,7 +64,6 @@ class ERPNextAPI:
     def _doc(self, doctype: str, name: str) -> dict | None:
         return self._get(f"/api/resource/{quote(doctype)}/{quote(name, safe='')}")["data"]
 
-    # ---- connection test
     def check_login(self) -> str:
         return self._get("/api/method/frappe.auth.get_logged_user", cache=False)["message"]
 
@@ -87,7 +76,6 @@ class ERPNextAPI:
                          {"doctype": "Item", "docname": code, "perm_type": "write"}, cache=False)
         return bool((body.get("message") or {}).get("has_permission"))
 
-    # ---- lookups
     def item(self, code: str) -> dict | None:
         return self._doc("Item", code)
 
@@ -129,9 +117,6 @@ class ERPNextAPI:
 
 
 class FakeERPNextAPI:
-    """Answers from data/erp/tekmotif_erp_data.json in ERPNext's own shapes, so the ERPNext adapter's
-    translation is tested too. ERP_PROVIDER=fake: for tests and offline demos."""
-
     def __init__(self):
         self.data = json.loads((ROOT / "data" / "erp" / "tekmotif_erp_data.json").read_text(encoding="utf-8"))
         self.items = {i["code"]: i for i in self.data["raw_materials"] + self.data["finished_goods"]}
@@ -141,7 +126,7 @@ class FakeERPNextAPI:
         return (date.today() + timedelta(days=offset)).isoformat()
 
     def _check(self, code: str):
-        if code == "RM-DOWN-TEST":   # lets tests simulate an ERP outage
+        if code == "RM-DOWN-TEST":
             raise ERPUnavailable("fake ERP outage")
 
     def check_login(self):
@@ -223,9 +208,7 @@ class FakeERPNextAPI:
                 for n, so in enumerate(self.data["sales_orders"], 1) if any(c == code for c, _, _ in so["items"])]
 
 
-
 def _status(doc: dict) -> str:
-    """ERPNext can leave the text status at 'Draft' on a document that was submitted; trust docstatus."""
     status = doc.get("status") or ""
     if doc.get("docstatus") == 1 and status in ("", "Draft"):
         return "submitted (open)"
@@ -246,7 +229,6 @@ class ERPNextAdapter(ErpAdapter):
     def __init__(self, api: ERPNextAPI | FakeERPNextAPI):
         self.api = api
 
-    # ---- translation into the common format
     @staticmethod
     def _po(doc: dict) -> PurchaseOrder:
         return PurchaseOrder(
@@ -298,7 +280,6 @@ class ERPNextAdapter(ErpAdapter):
                                   for line in doc.get("items", [])])
                 for doc in self.api.sales_orders(code) if doc]
 
-    # ---- the admin's "Test connection"
     def test_connection(self) -> ConnectionTest:
         result = ConnectionTest()
         try:
@@ -321,3 +302,4 @@ class ERPNextAdapter(ErpAdapter):
 
 def from_settings(values: dict, secrets: dict) -> ERPNextAdapter:
     return ERPNextAdapter(ERPNextAPI(values["base_url"], values["api_key"], secrets["api_secret"]))
+

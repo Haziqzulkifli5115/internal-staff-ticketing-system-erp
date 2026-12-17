@@ -1,27 +1,3 @@
-"""Generic adapter: any ERP with a JSON web API, described by a mapping instead of code.
-
-The admin pastes a mapping (JSON) that says, for each lookup, which path to call and where the fields are in
-the reply. {code} in a path is replaced by the (URL-encoded) item code. "list" is where the list of records is
-in the reply ("" when the reply itself is the list, or a single record). Field locations use dots:
-"vendor.name", "lines.0.qty". Only the lookups present in the mapping are switched on; "item" is required.
-
-Example:
-{
-  "item":   {"path": "/items/{code}", "list": "", "fields": {"code": "sku", "name": "title", "uom": "unit"}},
-  "stock":  {"path": "/stock?item={code}", "list": "data",
-             "fields": {"warehouse": "location", "on_hand": "qty", "reserved": "allocated", "on_order": "incoming"}},
-  "purchase_orders": {"path": "/purchase-orders?item={code}&open=1", "list": "data",
-             "fields": {"number": "po", "supplier": "vendor.name", "ordered_on": "date", "due_on": "eta",
-                        "status": "status", "qty": "qty", "received_qty": "received", "rate": "price"}},
-  "item_prices": {"path": "/items/{code}/prices", "list": "prices",
-             "fields": {"price_list": "type", "amount": "price", "currency": "currency", "supplier": "vendor"}},
-  "sales_orders": {"path": "/sales-orders?item={code}&open=1", "list": "data",
-             "fields": {"number": "so", "customer": "customer.name", "deliver_by": "due", "status": "status",
-                        "qty": "qty", "rate": "price"}}
-}
-Rows of purchase and sales orders are order lines: lines with the same number are put together.
-"""
-
 import json
 from urllib.parse import quote
 
@@ -33,7 +9,6 @@ LOOKUPS = ("stock", "purchase_orders", "item_prices", "sales_orders")
 
 
 def dig(data, path: str):
-    """'vendor.name' or 'lines.0.qty' inside a reply; None when it is not there."""
     if not path:
         return data
     for part in path.split("."):
@@ -145,3 +120,4 @@ def from_settings(values: dict, secrets: dict) -> GenericRestAdapter:
             raise ValueError("The login header name may only contain letters, digits and -")
         headers[name] = secrets["auth_value"]
     return GenericRestAdapter(HttpSource(values["base_url"], headers=headers), json.loads(values["mapping"]))
+

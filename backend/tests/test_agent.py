@@ -1,8 +1,3 @@
-"""The AI agent and tickets, end to end through the API, with the fake model and fake ERP (see conftest.py).
-
-Run from the backend folder:  python -m pytest -v tests/test_agent.py
-"""
-
 import hashlib
 from uuid import uuid4
 
@@ -49,7 +44,6 @@ def people(client):
 
 @pytest.fixture(scope="module")
 def leave_policy(people):
-    """An approved general HR document the AI can answer from."""
     text = ("Annual leave policy. Staff with less than 2 years of service get 12 days of annual leave per year. "
             "From 2 to 5 years of service: 16 days of annual leave per year. More than 5 years: 20 days.")
     data = text.encode()
@@ -81,7 +75,6 @@ def ask(client, person, subject, question, hint=None):
         body["department_hint"] = hint
     resp = client.post("/tickets", headers=person["h"], json=body)
     assert resp.status_code == 201, resp.text
-    # The agent runs as a background task; the test client finishes it before returning
     return client.get(f"/tickets/{resp.json()['id']}", headers=person["h"]).json()
 
 
@@ -90,8 +83,6 @@ def events(ticket_id, kind):
         return conn.execute("SELECT data FROM ticket_events WHERE ticket_id = %s AND event_type = %s",
                             (ticket_id, kind)).fetchall()
 
-
-# ---------------------------------------------------------------- the AI answers
 
 def test_ai_answers_a_low_priority_question_from_documents(client, people, leave_policy):
     t = ask(client, people["staff"], "Annual leave", "How many days of annual leave do I get after 3 years of service?")
@@ -106,8 +97,6 @@ def test_ai_answers_from_live_erp_data(client, people):
     sources = [s for m in t["messages"] for s in m["sources"]]
     assert any(s["kind"] == "erp" and "900" in s["snippet"] for s in sources)
 
-
-# ---------------------------------------------------------------- the AI hands over to people
 
 def test_confidential_price_goes_to_procurement_not_the_ai(client, people):
     t = ask(client, people["staff"], "Bolt price", "What is the contract price of RM-FST-M10B?")
@@ -151,8 +140,6 @@ def test_question_nobody_documented_goes_to_people(client, people):
     assert t["status"] == "escalated"
 
 
-# ---------------------------------------------------------------- after the answer
-
 def test_requester_accepts_answer(client, people, leave_policy):
     t = ask(client, people["staff"], "Leave days", "How many days of annual leave after 6 years of service?")
     resp = client.post(f"/tickets/{t['id']}/accept", headers=people["staff"]["h"])
@@ -175,7 +162,6 @@ def test_department_reply_reaches_the_requester(client, people):
         mail = conn.execute("SELECT 1 FROM email_outbox WHERE ticket_id = %s AND kind = 'ticket_update' AND to_address = %s",
                             (t["id"], people["staff"]["email"])).fetchone()
     assert mail
-    # Finance staff cannot even see it, let alone reply
     other = client.post(f"/tickets/{t['id']}/messages", headers=people["staff_fin"]["h"], json={"body": "Hello"})
     assert other.status_code in (403, 404)
 
@@ -211,3 +197,4 @@ def test_overdue_tickets_climb_to_the_head(client, people):
 ])
 def test_bad_ticket_input_is_refused(client, people, body):
     assert client.post("/tickets", headers=people["staff"]["h"], json=body).status_code == 422
+

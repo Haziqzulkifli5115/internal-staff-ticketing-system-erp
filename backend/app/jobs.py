@@ -1,21 +1,3 @@
-"""Background work: the AI on new tickets, reading uploaded documents, e-mails, deadline checks.
-
-Two modes (JOBS_MODE in .env):
-
-  worker  (default) the API only saves the ticket or document and answers at once. A separate process,
-          scripts/worker.py, does the slow work. A slow AI call or a 300-page PDF never holds up
-          anyone's page, the API can be restarted without losing work, and you can run more workers
-          when there is more to do.
-  inline  the API does the work itself after replying (FastAPI background tasks), as in Steps 5-7.
-          Used by the tests, and handy if you do not want to run the worker.
-
-How the worker finds work: a ticket with status 'new' is waiting for the AI and a document with
-processing_state 'pending' is waiting to be read. There is no separate queue that could get out of step
-with the data. The work_claims table (db/migrations/009) stops two workers taking the same item and
-gives up after MAX_ATTEMPTS. The API pushes a "wake up" note to Redis so the worker starts within a
-moment instead of waiting for its next look; if Redis is down the worker still looks every few seconds.
-"""
-
 import logging
 from uuid import UUID
 
@@ -30,8 +12,8 @@ log = logging.getLogger(__name__)
 WAKE_KEY = "pd:wake"
 HEARTBEAT_KEY = "pd:worker:heartbeat"
 MAX_ATTEMPTS = 3
-TICKET_LEASE_SECONDS = 5 * 60      # the AI normally needs well under a minute
-DOCUMENT_LEASE_SECONDS = 15 * 60   # a large PDF needs many embedding calls
+TICKET_LEASE_SECONDS = 5 * 60
+DOCUMENT_LEASE_SECONDS = 15 * 60
 
 
 def inline() -> bool:
@@ -42,16 +24,12 @@ def wake_worker() -> None:
     try:
         r = get_redis()
         r.lpush(WAKE_KEY, "1")
-        r.ltrim(WAKE_KEY, 0, 99)   # a burst of uploads needs only one wake-up, not thousands
-    except Exception as error:  # noqa: BLE001 - the worker also looks on its own every few seconds
+        r.ltrim(WAKE_KEY, 0, 99)
+    except Exception as error:
         log.warning("Could not wake the worker (%s); it will find the work on its next look", type(error).__name__)
 
 
-# ------------------------------------------------------------- called by the API
-
 def reserve(kind: str, target_id: UUID) -> None:
-    """Inline mode: claim the item BEFORE it is saved, so a worker that happens to be running never takes
-    it as well. Worker mode: nothing to do."""
     if inline():
         with system_db() as conn:
             conn.execute("""INSERT INTO work_claims (kind, target_id, claimed_by) VALUES (%s, %s, 'api-inline')
@@ -76,7 +54,6 @@ def _inline_document(doc_id: UUID) -> None:
 
 
 def ticket_created(background: BackgroundTasks, ticket_id: UUID, department_hint: str | None) -> None:
-    """After the ticket is saved (and reserve() was called before saving it)."""
     if inline():
         background.add_task(_inline_ticket, ticket_id, department_hint)
     else:
@@ -84,7 +61,6 @@ def ticket_created(background: BackgroundTasks, ticket_id: UUID, department_hint
 
 
 def document_saved(background: BackgroundTasks, doc_id: UUID) -> None:
-    """After the document is saved (and reserve() was called before saving it)."""
     if inline():
         background.add_task(_inline_document, doc_id)
     else:
@@ -97,7 +73,6 @@ def emails_queued(background: BackgroundTasks) -> None:
 
 
 def retry_document(doc_id: UUID) -> None:
-    """A failed document goes back to the waiting list with fresh attempts."""
     with system_db() as conn:
         conn.execute("UPDATE documents SET processing_state = 'pending', processing_error = NULL "
                      "WHERE id = %s AND processing_state = 'failed'", (doc_id,))
@@ -105,10 +80,6 @@ def retry_document(doc_id: UUID) -> None:
     reserve("document", doc_id)
 
 
-# ------------------------------------------------------------- used by the worker
-
-# Pick the oldest waiting item nobody holds, and claim it. The NOT EXISTS skips items with a fresh claim;
-# the WHERE on the conflict makes it race-proof, because ON CONFLICT always sees the latest committed claim.
 _CLAIM = """
 WITH pick AS (
     SELECT x.id FROM {table} x
@@ -127,8 +98,6 @@ RETURNING target_id, attempts
 
 
 def claim(kind: str, worker: str, only: UUID | None = None) -> tuple[UUID, int] | None:
-    """Claim the oldest waiting item of this kind. `only` limits it to one item (used by the tests, which
-    share the database with your real data)."""
     only_sql = "AND x.id = %(only)s" if only else ""
     if kind == "ticket":
         sql = _CLAIM.format(table="tickets", waiting="x.status = 'new'", only=only_sql)
@@ -158,7 +127,6 @@ def _department_hint(ticket_id: UUID) -> str | None:
 
 
 def run_ticket(worker: str, only: UUID | None = None) -> bool:
-    """Take one waiting ticket and run the AI on it. False when there was nothing to take."""
     from app.tickets.agent import _last_resort, process_ticket
     claimed = claim("ticket", worker, only)
     if claimed is None:
@@ -171,9 +139,9 @@ def run_ticket(worker: str, only: UUID | None = None) -> bool:
         _finish("ticket", ticket_id)
         return True
     try:
-        process_ticket(ticket_id, hint)    # never raises; escalates on any problem
+        process_ticket(ticket_id, hint)
         _finish("ticket", ticket_id)
-    except Exception as error:  # noqa: BLE001 - e.g. the database went away; the lease brings it back
+    except Exception as error:
         log.exception("Ticket %s: try %s failed", ticket_id, attempts)
         _finish("ticket", ticket_id, type(error).__name__)
     return True
@@ -185,7 +153,7 @@ def run_document(worker: str, only: UUID | None = None) -> bool:
     if claimed is None:
         return False
     doc_id, attempts = claimed
-    with system_db() as conn:   # a worker died half-way through it: start again from the beginning
+    with system_db() as conn:
         conn.execute("UPDATE documents SET processing_state = 'pending' WHERE id = %s AND processing_state = 'processing'",
                      (doc_id,))
     if attempts > MAX_ATTEMPTS:
@@ -193,16 +161,15 @@ def run_document(worker: str, only: UUID | None = None) -> bool:
         _finish("document", doc_id)
         return True
     try:
-        process_document(doc_id)     # records its own failures on the document
+        process_document(doc_id)
         _finish("document", doc_id)
-    except Exception as error:  # noqa: BLE001
+    except Exception as error:
         log.exception("Document %s: try %s failed", doc_id, attempts)
         _finish("document", doc_id, type(error).__name__)
     return True
 
 
 def run_once(worker: str) -> int:
-    """Do everything waiting right now, one item at a time. Returns how many items were handled."""
     from app.mailer import send_pending
     done = 0
     while run_ticket(worker) or run_document(worker):
@@ -212,8 +179,8 @@ def run_once(worker: str) -> int:
 
 
 def worker_alive() -> bool | None:
-    """True if a worker reported in during the last minute; None if Redis cannot be asked."""
     try:
         return bool(get_redis().exists(HEARTBEAT_KEY))
-    except Exception:  # noqa: BLE001
+    except Exception:
         return None
+

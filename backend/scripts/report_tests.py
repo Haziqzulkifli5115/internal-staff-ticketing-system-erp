@@ -1,10 +1,3 @@
-"""Run the whole test suite and write the results as a report (Step 10).
-
-    python scripts/report_tests.py      writes docs/reports/test_results.md
-
-Same tests as `pytest`; this only adds a readable summary per test file for the capstone report.
-"""
-
 import subprocess
 import sys
 import tempfile
@@ -65,3 +58,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+

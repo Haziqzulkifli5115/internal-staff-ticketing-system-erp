@@ -1,18 +1,3 @@
-"""AI evaluation: ask the agent the questions in data/eval/cases.json as different demo users and check what
-it does (Step 10). Uses the real model and ERP from .env, so it costs a little (about 2 model calls a case).
-
-    python scripts/eval_agent.py              all cases; writes docs/reports/ai_evaluation.md
-    python scripts/eval_agent.py --only CONF  only cases whose id starts with CONF
-    python scripts/eval_agent.py --keep       keep the test tickets (to look at them in the web app)
-
-Needs the demo users (scripts/seed_demo.py) and the approved demo documents. The worker may keep running:
-each test ticket is claimed before it is saved, so the worker never picks it up as well.
-
-For each case it checks: the ticket ended as expected (answered by the AI or passed to people), went to the
-right department and priority, the AI's reply contains the expected fact, and no AI message contains any of
-the confidential figures listed for that case.
-"""
-
 import argparse
 import json
 import os
@@ -23,16 +8,16 @@ from pathlib import Path
 from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-os.environ["JOBS_MODE"] = "inline"      # claims test tickets for this script (app/jobs.py)
+os.environ["JOBS_MODE"] = "inline"
 
-import psycopg  # noqa: E402
-from psycopg.rows import dict_row  # noqa: E402
+import psycopg
+from psycopg.rows import dict_row
 
-from app import jobs  # noqa: E402
-from app.ai import budget  # noqa: E402
-from app.config import ROOT, get_settings  # noqa: E402
-from app.db import close_pool, open_pool, system_db, user_db  # noqa: E402
-from app.tickets.agent import process_ticket  # noqa: E402
+from app import jobs
+from app.ai import budget
+from app.config import ROOT, get_settings
+from app.db import close_pool, open_pool, system_db, user_db
+from app.tickets.agent import process_ticket
 
 SUBJECT_TAG = "[eval] "
 
@@ -89,7 +74,7 @@ def main() -> None:
     parser.add_argument("--only", default="", help="run only cases whose id starts with this")
     parser.add_argument("--keep", action="store_true", help="keep the test tickets")
     args = parser.parse_args()
-    budget.take = lambda user_id: None    # the evaluation does not count against the demo users' daily AI limit
+    budget.take = lambda user_id: None
     cases = [c for c in json.loads((ROOT / "data" / "eval" / "cases.json").read_text(encoding="utf-8"))["cases"]
              if c["id"].startswith(args.only)]
     open_pool()
@@ -147,3 +132,4 @@ def write_report(results, passed, leaks) -> None:
 
 if __name__ == "__main__":
     main()
+

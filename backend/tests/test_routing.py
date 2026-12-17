@@ -1,5 +1,3 @@
-"""Sorting tickets by keywords when the AI is not used (daily limit reached, or the AI not reachable)."""
-
 import pytest
 
 from app.tickets.routing import guess_department, guess_priority
@@ -26,3 +24,4 @@ def test_urgent_words_raise_the_priority():
     assert guess_priority("Press line 3", "The line is down and stopped") == "critical"
     assert guess_priority("Bolts", "Need this urgent") == "high"
     assert guess_priority("Leave", "How many days?") == "medium"
+

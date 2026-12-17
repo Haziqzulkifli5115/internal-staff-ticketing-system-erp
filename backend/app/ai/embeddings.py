@@ -1,9 +1,3 @@
-"""Turn text into embeddings (lists of 1536 numbers) for meaning-based search.
-
-EMBED_PROVIDER=openai  -> OpenAI text-embedding-3-small through LangChain (as in the training projects)
-EMBED_PROVIDER=fake    -> deterministic offline vectors, for tests: no cost, no internet
-"""
-
 import hashlib
 import math
 import re
@@ -19,8 +13,6 @@ class Embedder(Protocol):
 
 
 class FakeEmbedder:
-    """Words are hashed into positions, so texts sharing words get similar vectors. Good enough for tests."""
-
     def __init__(self, dimensions: int):
         self.dimensions = dimensions
 
@@ -55,5 +47,5 @@ def get_embedder() -> Embedder:
 
 
 def to_pgvector(vector: list[float]) -> str:
-    """pgvector's text format; used with %s::vector in SQL."""
     return "[" + ",".join(f"{v:.7f}" for v in vector) + "]"
+

@@ -1,5 +1,3 @@
--- 003: tickets, their conversation, the sources behind AI answers, history, and outgoing e-mail.
-
 CREATE SEQUENCE ticket_number_seq;
 
 CREATE TABLE tickets (
@@ -7,13 +5,13 @@ CREATE TABLE tickets (
     ticket_no            text NOT NULL UNIQUE
                          DEFAULT ('TKT-' || to_char(now(), 'YYYY') || '-' || lpad(nextval('ticket_number_seq')::text, 6, '0')),
     requester_id         uuid NOT NULL REFERENCES users(id),
-    department_id        uuid REFERENCES departments(id),   -- filled in by the AI triage
+    department_id        uuid REFERENCES departments(id),
     subject              text NOT NULL CHECK (length(btrim(subject)) BETWEEN 3 AND 200),
     question             text NOT NULL CHECK (length(btrim(question)) BETWEEN 5 AND 5000),
     category             text CHECK (length(category) <= 60),
     priority             ticket_priority,
     status               ticket_status NOT NULL DEFAULT 'new',
-    required_sensitivity sensitivity_level,                  -- how sensitive the answer's information is
+    required_sensitivity sensitivity_level,
     assigned_to          uuid REFERENCES users(id),
     ai_confidence        numeric(4, 3) CHECK (ai_confidence BETWEEN 0 AND 1),
     ai_reasoning         text CHECK (length(ai_reasoning) <= 4000),
@@ -38,13 +36,12 @@ CREATE TABLE ticket_messages (
     author_type message_author NOT NULL,
     author_id   uuid REFERENCES users(id),
     body        text NOT NULL CHECK (length(btrim(body)) BETWEEN 1 AND 10000),
-    is_internal boolean NOT NULL DEFAULT false,   -- note between department staff, hidden from the requester
+    is_internal boolean NOT NULL DEFAULT false,
     created_at  timestamptz NOT NULL DEFAULT now(),
     CHECK (author_type IN ('ai', 'system') OR author_id IS NOT NULL)
 );
 CREATE INDEX ticket_messages_ticket ON ticket_messages (ticket_id, created_at);
 
--- What an answer was based on: a document passage or an ERP record. Titles are copied so history stays readable.
 CREATE TABLE ticket_sources (
     id             bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     message_id     uuid NOT NULL REFERENCES ticket_messages(id) ON DELETE CASCADE,
@@ -62,19 +59,16 @@ CREATE TABLE ticket_sources (
 );
 CREATE INDEX ticket_sources_message ON ticket_sources (message_id);
 
--- Timeline: created, classified, escalated, assigned, status changed, reminder sent ...
 CREATE TABLE ticket_events (
     id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     ticket_id  uuid NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
-    actor_id   uuid REFERENCES users(id),       -- empty when the AI or the system did it
+    actor_id   uuid REFERENCES users(id),
     event_type text NOT NULL CHECK (event_type ~ '^[a-z_]{3,40}$'),
     data       jsonb NOT NULL DEFAULT '{}',
     created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX ticket_events_ticket ON ticket_events (ticket_id, created_at);
 
--- Outgoing e-mail is written here first and sent by a background worker, so a mail server outage
--- never loses an escalation and never slows down a request.
 CREATE TABLE email_outbox (
     id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     kind       text NOT NULL CHECK (kind IN ('verify_email', 'reset_password', 'escalation', 'ticket_update', 'sla_reminder')),

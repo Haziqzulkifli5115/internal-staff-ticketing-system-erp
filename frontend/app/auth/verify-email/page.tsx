@@ -5,12 +5,13 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { ErrorBox, Spinner } from "@/components/ui";
 import { api } from "@/lib/api";
+import AuthFrame from "@/components/AuthFrame";
 
 function Verify() {
   const token = useSearchParams().get("token") ?? "";
   const [state, setState] = useState<"working" | "done" | "error">("working");
   const [error, setError] = useState<unknown>(null);
-  const started = useRef(false);   // the link works once: never send it twice
+  const started = useRef(false);
 
   useEffect(() => {
     if (started.current) return;
@@ -34,5 +35,5 @@ function Verify() {
 }
 
 export default function VerifyEmailPage() {
-  return <div className="center-page"><Suspense fallback={<Spinner />}><Verify /></Suspense></div>;
+  return <AuthFrame><Suspense fallback={<Spinner />}><Verify /></Suspense></AuthFrame>;
 }

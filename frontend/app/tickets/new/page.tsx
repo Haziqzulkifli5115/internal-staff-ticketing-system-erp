@@ -3,14 +3,14 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import PartDrawing from "@/components/PartDrawing";
 import Shell from "@/components/Shell";
-import { IconBuilding, IconChat, IconSend, IconSpark } from "@/components/icons";
+import { IconSend } from "@/components/icons";
 import { ErrorBox, StatusBadge } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { Department, Ticket, parseTime } from "@/lib/types";
 
-/** Example questions under the box: one click fills in the subject and the question. */
 const EXAMPLES = [
   { label: "Stock of a part", subject: "M10 hex bolt (RM-FST-M10B)", question: "How many M10 hex bolts do we have in stock now?" },
   { label: "Next delivery", subject: "Brake caliper bracket FG-BR-220", question: "When is the next delivery for the FG-BR-220 brackets?" },
@@ -22,7 +22,6 @@ function greeting() {
   return hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
 }
 
-/** Right-hand panel: the requester's own questions, newest first, grouped by day. */
 function RecentQuestions() {
   const [tickets, setTickets] = useState<Ticket[] | null>(null);
 
@@ -42,28 +41,27 @@ function RecentQuestions() {
   }
 
   return (
-    <>
-      <div className="side-head">
-        <h2>Recent questions</h2>
+    <table className="parts-list">
+      <caption>
         <Link href="/tickets" className="button small">See all</Link>
-      </div>
-      {tickets === null && <p className="muted">Loading...</p>}
-      {tickets?.length === 0 && <p className="muted">Nothing yet. Your questions will show here.</p>}
-      {groups.filter((g) => g.items.length > 0).map((g) => (
-        <section key={g.label} className="history-group">
-          <h3>{g.label}</h3>
-          {g.items.map((t) => (
-            <Link key={t.id} href={`/tickets/${t.id}`} className="history-item">
-              <span className="history-icon"><IconChat size={15} /></span>
-              <span className="history-text">
-                <span className="history-subject">{t.subject}</span>
-                <StatusBadge status={t.status} />
-              </span>
-            </Link>
-          ))}
-        </section>
-      ))}
-    </>
+        <h2>Your recent questions</h2>
+      </caption>
+      <thead><tr><th scope="col">No.</th><th scope="col">Subject</th><th scope="col">Status</th></tr></thead>
+      <tbody>
+        {tickets === null && <tr className="empty-row"><td colSpan={3}>Loading...</td></tr>}
+        {tickets?.length === 0 && <tr className="empty-row"><td colSpan={3}>Nothing yet. Questions you ask appear here.</td></tr>}
+        {groups.filter((g) => g.items.length > 0).map((g) => [
+          <tr key={g.label} className="group"><td colSpan={3}>{g.label}</td></tr>,
+          ...g.items.map((t) => (
+            <tr key={t.id}>
+              <td>{t.ticket_no.replace(/^TK-0*/, "")}</td>
+              <td><Link href={`/tickets/${t.id}`} title={t.subject}>{t.subject}</Link></td>
+              <td><StatusBadge status={t.status} /></td>
+            </tr>
+          )),
+        ])}
+      </tbody>
+    </table>
   );
 }
 
@@ -102,44 +100,49 @@ export default function NewTicketPage() {
 
   return (
     <Shell title="Ask a question" hideTitle aside={<RecentQuestions />}>
-      <div className="hero">
-        <div className="orb" aria-hidden="true" />
-        <h1 className="hero-title">{greeting()}, {firstName}!<br />What do you need to know?</h1>
-        <p className="hero-sub">
-          Answers come from approved company documents and live ERP data, with sources. Anything urgent,
-          confidential or unclear goes to the right department.
-        </p>
+      <div className="ask">
+        <div className="ask-top">
+          <div className="ask-greeting">
+            <h1>{greeting()}, {firstName}. What do you need to know?</h1>
+            <p>Answers come from approved company documents and live ERP data, with the sources shown.
+              Anything urgent, confidential or unclear goes to the right department.</p>
+          </div>
+          <PartDrawing className="animate" />
+        </div>
 
+        <ErrorBox error={error} />
         <form ref={formRef} className="composer" onSubmit={submit}>
-          <ErrorBox error={error} />
-          <input className="composer-subject" required minLength={3} maxLength={200} value={subject}
-                 onChange={(e) => setSubject(e.target.value)} aria-label="Subject: the part, product or topic"
-                 placeholder="Subject: the part, product or topic (e.g. Brake caliper bracket FG-BR-220)" />
-          <div className="composer-text-wrap">
-            <IconSpark size={16} className="composer-spark" />
+          <label className="composer-row">
+            <span>Subject</span>
+            <input className="composer-subject" required minLength={3} maxLength={200} value={subject}
+                   onChange={(e) => setSubject(e.target.value)}
+                   placeholder="The part, product or topic, e.g. Brake caliper bracket FG-BR-220" />
+          </label>
+          <label className="composer-row">
+            <span>Question</span>
             <textarea className="composer-text" required minLength={5} maxLength={5000} rows={4} value={question}
-                      onChange={(e) => setQuestion(e.target.value)} aria-label="Your question"
+                      onChange={(e) => setQuestion(e.target.value)}
                       onKeyDown={(e) => {
                         if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) formRef.current?.requestSubmit();
                       }}
-                      placeholder="Ask your question. Add order numbers or other details if you have them." />
-          </div>
+                      placeholder="Ask in your own words. Add order numbers or other details if you have them." />
+          </label>
           <div className="composer-bar">
-            <label className="chip-select" title="Which department, if you know">
-              <IconBuilding size={15} />
-              <select value={hint} onChange={(e) => setHint(e.target.value)} aria-label="Department (optional)">
-                <option value="">Let the AI decide</option>
+            <label className="chip-select">Department
+              <select value={hint} onChange={(e) => setHint(e.target.value)}>
+                <option value="">Let PartsDesk decide</option>
                 {departments.map((d) => <option key={d.code} value={d.code}>{d.name}</option>)}
               </select>
             </label>
-            <span className="hint">{question.length} / 5000 · Ctrl+Enter to send</span>
-            <button className="send" disabled={busy} aria-label={busy ? "Sending" : "Send"} title="Send">
-              {busy ? <span className="spinner-dot" /> : <IconSend size={18} />}
+            <span className="hint">{question.length} / 5000, Ctrl+Enter sends</span>
+            <button className="send" disabled={busy} aria-label={busy ? "Sending" : "Send question"} title="Send question">
+              {busy ? <span className="spinner-dot" /> : <IconSend size={20} />}
             </button>
           </div>
         </form>
 
         <div className="examples">
+          <span>Try one:</span>
           {EXAMPLES.map((x) => (
             <button key={x.label} type="button" className="chip"
                     onClick={() => { setSubject(x.subject); setQuestion(x.question); }}>

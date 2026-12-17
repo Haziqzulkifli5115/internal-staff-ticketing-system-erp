@@ -1,15 +1,3 @@
-"""Demo data for PartsDesk: one person for each role, and the Tekmotif company documents.
-
-Creates demo users (all with DEMO_PASSWORD from .env; one is generated and saved if missing), then loads
-every file in data/documents: stores it, reads it, embeds it with OpenAI, and approves it as the department
-head, except documents marked "approve: false", which stay waiting for approval.
-
-Run from the backend folder:
-    python scripts/seed_demo.py
-
-Safe to run again: existing users and documents are skipped.
-"""
-
 import hashlib
 import os
 import re
@@ -20,14 +8,13 @@ from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.config import ENV_FILE, ROOT, get_settings  # noqa: E402
-from app.db import close_pool, system_db  # noqa: E402
-from app.documents import service  # noqa: E402
-from app.security.passwords import hash_password  # noqa: E402
+from app.config import ENV_FILE, ROOT, get_settings
+from app.db import close_pool, system_db
+from app.documents import service
+from app.security.passwords import hash_password
 
 DOCS_DIR = ROOT / "data" / "documents"
 
-# email, name, role, department
 DEMO_USERS = [
     ("gm@tekmotif.test", "Dato' Rahim Ismail", "management", "MGT"),
     ("engineer@tekmotif.test", "Lim Wei Jie", "engineer", "ENG"),
@@ -130,7 +117,7 @@ def seed_documents(users: dict[str, dict]) -> None:
                 conn.execute("""UPDATE documents SET status = 'approved', approved_by = %s, approved_at = now()
                                 WHERE id = %s""", (head["id"], doc_id))
                 note = "approved"
-            if meta.get("allowed"):   # e.g. "HR dept_head": named readers of a restricted document
+            if meta.get("allowed"):
                 conn.execute("""INSERT INTO document_allowed_users (document_id, user_id, granted_by)
                                 VALUES (%s, %s, %s) ON CONFLICT DO NOTHING""", (doc_id, head["id"], head["id"]))
             warn = f"  WARNING: {doc['warnings'][0]}" if doc["warnings"] else ""
@@ -148,3 +135,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+

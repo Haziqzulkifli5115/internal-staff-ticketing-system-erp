@@ -88,7 +88,6 @@ export default function DocumentsPage() {
   );
   useEffect(() => { load(); }, [load]);
 
-  // Refresh while something is still being read
   useEffect(() => {
     if (!docs?.some((d) => d.processing_state === "pending" || d.processing_state === "processing")) return;
     const timer = setTimeout(load, 3000);

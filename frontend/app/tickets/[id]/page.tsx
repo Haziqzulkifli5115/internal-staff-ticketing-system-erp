@@ -13,17 +13,21 @@ const AUTHOR: Record<string, string> = { ai: "PartsDesk AI", system: "PartsDesk"
 function Sources({ message }: { message: Message }) {
   if (message.sources.length === 0) return null;
   return (
-    <details className="sources">
-      <summary>{message.sources.length} source{message.sources.length > 1 ? "s" : ""}</summary>
+    <div className="sources">
+      <div className="sources-title">Based on {message.sources.length} source{message.sources.length > 1 ? "s" : ""}</div>
       {message.sources.map((s, i) => (
         <div key={i} className="source">
-          <div className="source-title">
-            {s.kind === "document" ? `Document: ${s.document_title}` : `ERP ${s.erp_doctype}: ${s.erp_name}`}
+          <span className="balloon" aria-hidden="true">{i + 1}</span>
+          <div>
+            <div className="source-title">
+              {s.kind === "document" ? s.document_title : <>ERP {s.erp_doctype} <span className="code">{s.erp_name}</span></>}
+              <span className="muted"> {s.kind === "document" ? "document" : "live record"}</span>
+            </div>
+            {s.snippet && <div className="source-snippet">{s.snippet}</div>}
           </div>
-          {s.snippet && <div className="source-snippet">{s.snippet}</div>}
         </div>
       ))}
-    </details>
+    </div>
   );
 }
 
@@ -46,7 +50,6 @@ export default function TicketPage() {
     api<Department[]>("/auth/departments").then((d) => setDepartments(d.filter((x) => x.code !== "MGT"))).catch(() => {});
   }, [load]);
 
-  // While the AI works on a new ticket: check every 2 seconds for 2 minutes, then every 15 seconds
   useEffect(() => {
     if (ticket?.status !== "new") return;
     let tries = 0;
@@ -91,18 +94,20 @@ export default function TicketPage() {
   const change = (body: Record<string, string>) => act(() => api(`/tickets/${id}`, { method: "PATCH", json: body }));
 
   return (
-    <Shell title={`${ticket.ticket_no}: ${ticket.subject}`}>
-      <div className="ticket-meta">
-        <StatusBadge status={ticket.status} />
-        <PriorityBadge priority={ticket.priority} />
-        <span>{ticket.department_name ?? "Being sorted by the AI"}</span>
-        <span className="muted">from {ticket.requester_name} ({ticket.requester_department})</span>
-        {ticket.assigned_to_name && <span className="muted">· handled by {ticket.assigned_to_name}</span>}
-        {ticket.sla_due_at && (
-          <span className={isOverdue(ticket) ? "text-danger" : "muted"}>
-            · reply by {formatTime(ticket.sla_due_at)}{isOverdue(ticket) ? " (late)" : ""}
+    <Shell title={ticket.subject}>
+      <div className="ticket-fields">
+        <div><span className="tb-cap">Ticket</span><span className="tb-value code">{ticket.ticket_no}</span></div>
+        <div><span className="tb-cap">Status</span><span><StatusBadge status={ticket.status} /></span></div>
+        <div><span className="tb-cap">Priority</span><span>{ticket.priority ? <PriorityBadge priority={ticket.priority} /> : "Not set yet"}</span></div>
+        <div><span className="tb-cap">Department</span><span className="tb-value">{ticket.department_name ?? "Being sorted"}</span></div>
+        <div><span className="tb-cap">Asked by</span><span className="tb-value">{ticket.requester_name}, {ticket.requester_department}</span></div>
+        <div><span className="tb-cap">Handled by</span><span className="tb-value">{ticket.assigned_to_name ?? "Not assigned"}</span></div>
+        <div>
+          <span className="tb-cap">Reply by</span>
+          <span className={isOverdue(ticket) ? "tb-value late" : "tb-value"}>
+            {ticket.sla_due_at ? `${formatTime(ticket.sla_due_at)}${isOverdue(ticket) ? ", late" : ""}` : "No deadline"}
           </span>
-        )}
+        </div>
       </div>
       <ErrorBox error={error} />
 
@@ -112,8 +117,11 @@ export default function TicketPage() {
           <div className="message-body">{ticket.question}</div>
         </div>
         {ticket.status === "new" && (
-          <div className="message ai">
-            <Spinner label="The AI assistant is looking into it" />
+          <div className="message ai" role="status">
+            <div className="ai-working">
+              <span className="gauge" aria-hidden="true"><span /></span>
+              <span>PartsDesk is checking the documents and the ERP for you.</span>
+            </div>
             {Date.now() - (parseTime(ticket.created_at)?.getTime() ?? Date.now()) > 60_000 && (
               <p className="hint">This is taking longer than usual: the assistant is busy. Your question is saved and
                 will be handled shortly; you will get an e-mail, so you can leave this page.</p>
@@ -140,7 +148,7 @@ export default function TicketPage() {
       </div>
 
       {isRequester && canAnswerBack && (
-        <div className="card actions">
+        <div className="solve-bar">
           <span>Did this solve it?</span>
           <button className="button primary" disabled={busy}
                   onClick={() => act(() => api(`/tickets/${id}/accept`, { method: "POST" }))}>Yes, thanks</button>

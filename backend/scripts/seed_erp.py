@@ -1,15 +1,3 @@
-"""Load the Tekmotif mock data into ERPNext and create PartsDesk's read-only ERP login.
-
-Before running:
-  1. docker compose -f docker-compose.erp.yml up -d   (wait until http://localhost:8090 shows the login page)
-  2. Log in as Administrator and finish the setup wizard (see README, Step 2)
-
-Run from the backend folder with the virtual environment active:
-    python scripts/seed_erp.py
-
-Safe to run again: anything that already exists is skipped.
-"""
-
 import json
 import os
 import re
@@ -29,7 +17,6 @@ ERP_URL = os.environ.get("ERP_URL", "http://localhost:8090").rstrip("/")
 SEED_MARK = "PartsDesk mock data"
 READ_ROLE = "PartsDesk Read Only"
 API_USER = "partsdesk.api@tekmotif.test"
-# What PartsDesk may read. Child tables (e.g. Purchase Order Item) come with their parent document.
 READ_DOCTYPES = [
     "Company", "Item", "Item Group", "UOM", "Item Price", "Price List", "Warehouse", "Bin",
     "Supplier", "Supplier Group", "Customer", "Purchase Order", "Purchase Receipt",
@@ -42,7 +29,6 @@ class ERPError(RuntimeError):
 
 
 def frappe_message(resp: httpx.Response) -> str:
-    """Turn a Frappe error response into a short readable message."""
     try:
         body = resp.json()
     except ValueError:
@@ -98,8 +84,6 @@ def day(offset: int) -> str:
 def step(title: str) -> None:
     print(f"\n== {title}")
 
-
-# ---------------------------------------------------------------- master data
 
 def pick_company(erp: ERP) -> dict:
     companies = erp.get_list("Company", fields=["name", "abbr", "default_currency"])
@@ -191,14 +175,11 @@ def seed_prices(erp: ERP, data: dict) -> None:
     print(f"  {added} prices added ({len(prices) - added} already there)")
 
 
-# ---------------------------------------------------------------- stock and manufacturing
-
 def seed_stock(erp: ERP, data: dict, company: str, stores: str, fg_wh: str) -> None:
     step("Opening stock")
     if erp.get_list("Stock Entry", filters=[["remarks", "=", SEED_MARK], ["docstatus", "=", 1]]):
         print("  already loaded")
         return
-    # Finished goods are valued at roughly 60% of their selling price for the opening stock.
     items = [{"item_code": rm["code"], "qty": rm["stock"], "t_warehouse": stores, "basic_rate": rm["rate"]}
              for rm in data["raw_materials"]]
     items += [{"item_code": fg["code"], "qty": fg["stock"], "t_warehouse": fg_wh,
@@ -220,8 +201,6 @@ def seed_boms(erp: ERP, data: dict, company: str) -> None:
                           "docstatus": 1})
         print(f"  {doc['name']}")
 
-
-# ---------------------------------------------------------------- transactions
 
 def seed_purchase_orders(erp: ERP, data: dict, company: str, stores: str) -> None:
     step("Purchase orders")
@@ -286,8 +265,6 @@ def seed_work_orders(erp: ERP, data: dict, company: str, stores: str, wip: str, 
         print(f"  {doc['name']}  {wo['qty']} x {wo['item']}  starts {day(wo['start'])}")
 
 
-# ---------------------------------------------------------------- read-only access for PartsDesk
-
 def ensure_read_only_user(erp: ERP) -> None:
     step("Read-only login for PartsDesk")
     if not erp.exists("Role", READ_ROLE):
@@ -300,14 +277,13 @@ def ensure_read_only_user(erp: ERP) -> None:
             continue
         erp.call("frappe.core.page.permission_manager.permission_manager.add",
                  parent=doctype, role=READ_ROLE, permlevel=0)
-        # Only read: switch everything else off in case the defaults gave more.
         for ptype, value in (("read", 1), ("write", 0), ("create", 0), ("delete", 0), ("submit", 0),
                              ("cancel", 0), ("amend", 0), ("export", 0), ("import", 0), ("share", 0)):
             try:
                 erp.call("frappe.core.page.permission_manager.permission_manager.update",
                          doctype=doctype, role=READ_ROLE, permlevel=0, ptype=ptype, value=value)
             except ERPError:
-                pass  # not every permission type applies to every document type
+                pass
     print(f"  read access on {len(READ_DOCTYPES)} document types, nothing else")
 
     if not erp.exists("User", API_USER):
@@ -346,8 +322,6 @@ def write_env(values: dict) -> None:
     ENV_FILE.write_text(text, encoding="utf-8")
 
 
-# ---------------------------------------------------------------- main
-
 def main() -> None:
     password = os.environ.get("ERP_ADMIN_PASSWORD")
     if not password:
@@ -384,3 +358,4 @@ if __name__ == "__main__":
         main()
     except ERPError as error:
         sys.exit(f"\nERPNext refused a step: {error}\nFix the cause (README, Step 2, common errors) and run the script again.")
+

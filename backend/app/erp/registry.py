@@ -1,13 +1,3 @@
-"""Which ERP this installation uses, the settings each ERP needs, and the adapter that talks to it.
-
-The admin chooses the ERP in the web app (Admin › ERP connection), which saves it in the erp_connection
-table (db/migrations/010). Until then the ERP_* settings in .env are used. ERP_PROVIDER=fake in .env always
-wins: it is the offline test stand-in and never touches a real ERP.
-
-Every ERP declares the fields its connection needs (PROVIDERS). Non-secret fields are stored as they are;
-fields of kind "secret" (passwords, keys, tokens) are stored together, encrypted with ERP_SECRET_KEY.
-"""
-
 import importlib
 import json
 import logging
@@ -21,7 +11,7 @@ from app.config import get_settings
 from app.erp.base import ErpAdapter, ERPUnavailable, NoErp
 
 log = logging.getLogger(__name__)
-CACHE_SECONDS = 30   # a change on the admin page reaches every API and worker process within this time
+CACHE_SECONDS = 30
 
 
 def _f(name, label, kind="text", required=True, placeholder="", help="", default=""):
@@ -29,8 +19,6 @@ def _f(name, label, kind="text", required=True, placeholder="", help="", default
             "help": help, "default": default}
 
 
-# status: "tested" = checked against a real running ERP in this project; "built" = written from the vendor's
-# API documentation and tested with sample replies, to be checked against the customer's system once.
 PROVIDERS = [
     {"code": "none", "label": "No ERP", "status": "tested", "module": None,
      "note": "PartsDesk answers from documents only; questions that need live data go to people.", "fields": []},
@@ -116,9 +104,9 @@ TEXT_LIMITS = {"text": 300, "url": 300, "secret": 2000, "textarea": 20000, "numb
 @dataclass
 class ConnectionSettings:
     provider: str
-    values: dict = field(default_factory=dict)    # non-secret fields
-    secrets: dict = field(default_factory=dict)   # plain text, in memory only
-    source: str = "env"                           # env | database
+    values: dict = field(default_factory=dict)
+    secrets: dict = field(default_factory=dict)
+    source: str = "env"
     updated_at: datetime | None = None
     last_test_at: datetime | None = None
     last_test_ok: bool | None = None
@@ -134,7 +122,6 @@ def from_env() -> ConnectionSettings:
 
 
 def load_settings() -> ConnectionSettings:
-    """The saved connection, or the .env settings if none has been saved."""
     from app.db import system_db
     from app.security.secrets import decrypt
     with system_db() as conn:
@@ -148,7 +135,7 @@ def load_settings() -> ConnectionSettings:
         try:
             secrets = json.loads(plain)
         except ValueError:
-            secrets = {"api_secret": plain}          # saved by the first version of this page
+            secrets = {"api_secret": plain}
     if row["base_url"]:
         values.setdefault("base_url", row["base_url"])
     if row["api_key"]:
@@ -169,8 +156,6 @@ def _check_url(label: str, value: str) -> str:
 
 
 def merge(provider: str, values_in: dict, secrets_in: dict, current: ConnectionSettings) -> ConnectionSettings:
-    """Check what the admin sent against the ERP's field list. Secrets not sent are kept from the saved
-    connection of the same ERP. Raises ValueError with a message the admin can act on."""
     spec = BY_CODE.get(provider)
     if spec is None:
         raise ValueError("Unknown ERP.")
@@ -215,7 +200,6 @@ def merge(provider: str, values_in: dict, secrets_in: dict, current: ConnectionS
 
 
 def _reachable(values: dict) -> dict:
-    """Inside Docker, an ERP saved as http://localhost:8090 is on the host computer, not in the container."""
     alias = get_settings().localhost_alias
     url = values.get("base_url", "")
     if not alias or not url:
@@ -242,7 +226,6 @@ _fake: ErpAdapter | None = None
 
 
 def get_erp() -> ErpAdapter:
-    """The adapter for the ERP this installation uses right now."""
     global _cached, _fake
     if get_settings().erp_provider == "fake":
         if _fake is None:
@@ -254,7 +237,7 @@ def get_erp() -> ErpAdapter:
             return _cached[1]
         try:
             adapter = build_adapter(load_settings())
-        except Exception as error:  # noqa: BLE001 - a broken setting must never break tickets
+        except Exception as error:
             log.error("ERP connection settings could not be used (%s); answering without the ERP", error)
             raise ERPUnavailable("ERP connection settings could not be used") from None
         _cached = (time.monotonic(), adapter)
@@ -262,7 +245,7 @@ def get_erp() -> ErpAdapter:
 
 
 def forget_cached() -> None:
-    """After the admin saves new settings: this process uses them at once (others within CACHE_SECONDS)."""
     global _cached
     with _lock:
         _cached = None
+

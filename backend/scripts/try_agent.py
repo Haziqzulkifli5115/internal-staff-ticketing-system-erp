@@ -1,22 +1,11 @@
-"""Ask the agent a set of realistic questions as different demo users and show what it decided.
-
-Uses the real model (LLM_MODEL), real embeddings and real ERPNext, so it costs a little. Run seed_demo.py first.
-Every question becomes a real ticket, visible in the API afterwards.
-
-Run from the backend folder:
-    python scripts/try_agent.py
-    python scripts/try_agent.py "staff@tekmotif.test" "How many days of annual leave do I get after 3 years?"
-    python scripts/try_agent.py --retry-stuck    run the agent again on tickets still 'new' after 2 minutes
-"""
-
 import sys
 import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.db import close_pool, system_db  # noqa: E402
-from app.tickets.agent import process_ticket  # noqa: E402
+from app.db import close_pool, system_db
+from app.tickets.agent import process_ticket
 
 QUESTIONS = [
     ("staff@tekmotif.test", "Annual leave", "How many days of annual leave do I get after 3 years of service?"),
@@ -78,3 +67,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+

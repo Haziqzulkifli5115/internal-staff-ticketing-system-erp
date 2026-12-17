@@ -1,27 +1,3 @@
-"""Load test: many staff using PartsDesk at the same time (Step 8).
-
-Needs Locust (once, in the backend virtual environment):  python -m pip install -r requirements-loadtest.txt
-
-Start the API WITHOUT --reload and with several processes, as it would run for real:
-    uvicorn app.main:app --port 8000 --workers 4
-Then, from the backend folder:
-    locust -f loadtest/locustfile.py --host http://localhost:8000 --headless -u 50 -r 5 -t 3m --csv loadtest/results/50users
-or without --headless and open http://localhost:8089 to watch live charts.
-
-What a simulated person does (wait 1-5 s between actions, like a real person reading):
-    staff:        list my tickets, open one
-    reps / heads: look at the department queue, open tickets, list documents
-    management:   overview (all tickets)
-Every request is a real one: login rules, row-level security and the database all take part.
-
-By default it does NOT create tickets or search, because those call OpenAI (cost) and the AI limits
-would kick in. To include them:
-    set LOAD_CREATE=1   new tickets now and then; run the worker with LLM_PROVIDER=fake and
-                        EMBED_PROVIDER=fake so the AI part is free
-    set LOAD_SEARCH=1   document search (embeds every query)
-The demo users log in once at the start and share their tokens (valid 15 minutes): keep runs shorter.
-"""
-
 import os
 import random
 from pathlib import Path
@@ -45,7 +21,6 @@ QUESTIONS = ["How many RM-FST-M10B do we have in stock?", "How many days of annu
 
 @events.test_start.add_listener
 def log_in_everyone(environment, **_):
-    """Log in once per demo account (logging in 50 times would rightly trip the login rate limit)."""
     import httpx
     if not PASSWORD:
         raise SystemExit("DEMO_PASSWORD is not set in .env (python scripts/seed_demo.py)")
@@ -130,3 +105,4 @@ class Management(PartsDeskUser):
     @task
     def overview(self):
         self.get("/tickets?scope=all&limit=200", name="/tickets?scope=all")
+

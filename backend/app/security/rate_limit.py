@@ -1,5 +1,3 @@
-"""Simple Redis rate limiter: at most N attempts per key per time window."""
-
 import logging
 
 import redis
@@ -11,11 +9,6 @@ log = logging.getLogger(__name__)
 
 
 def hit(key: str, limit: int, window_seconds: int) -> bool:
-    """Count one attempt. False when the limit is already used up.
-
-    If Redis is down this allows the request (and logs it): the per-account lockout in the database
-    still stops password guessing, and logins keep working during a Redis outage.
-    """
     full_key = f"rl:{key}"
     try:
         pipe = get_redis().pipeline()
@@ -35,3 +28,4 @@ def enforce(key: str, limit: int, window_seconds: int) -> None:
             detail="Too many attempts. Wait a few minutes and try again.",
             headers={"Retry-After": str(window_seconds)},
         )
+

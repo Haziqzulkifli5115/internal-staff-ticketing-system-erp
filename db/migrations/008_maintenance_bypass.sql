@@ -1,5 +1,3 @@
--- 008: let the owner login change tickets directly (maintenance), like row-level security already does.
-
 CREATE OR REPLACE FUNCTION tickets_guard_changes() RETURNS trigger
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -7,8 +5,6 @@ DECLARE
     u uuid := app_user_id();
 BEGIN
     IF r = 'system' THEN RETURN NEW; END IF;
-    -- The owner login (migrations, maintenance, tests) is a superuser: row-level security does not apply
-    -- to it either. The backend's own login (partsdesk_app) is never a superuser, so it is still checked.
     IF (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN RETURN NEW; END IF;
 
     IF NEW.requester_id IS DISTINCT FROM OLD.requester_id
@@ -18,13 +14,11 @@ BEGIN
             USING ERRCODE = 'insufficient_privilege';
     END IF;
 
-    -- Department staff handling the ticket
     IF OLD.assigned_to = u
        OR (r IN ('dept_rep', 'dept_head') AND OLD.department_id = app_department_id()) THEN
         RETURN NEW;
     END IF;
 
-    -- The requester: may accept the answer, ask for a person, or close the ticket. Nothing else.
     IF OLD.requester_id = u THEN
         IF (NEW.subject, NEW.department_id, NEW.category, NEW.priority, NEW.required_sensitivity,
             NEW.assigned_to, NEW.ai_confidence, NEW.ai_reasoning, NEW.sla_due_at,

@@ -1,22 +1,3 @@
-"""File import adapter: for an ERP without a usable API (or a stop-gap for one).
-
-The ERP exports CSV files on a schedule (for example every hour) into the import folder on the PartsDesk
-server: ERP_IMPORT_DIR in .env, by default data/erp_import. Excel files are saved as CSV (UTF-8). Each file
-is optional except items.csv; a lookup is switched on when its file is there. Column names (first row):
-
-  items.csv            code, name, uom
-  stock.csv            item_code, warehouse, on_hand, reserved, on_order
-  purchase_orders.csv  number, supplier, ordered_on, due_on, status, item_code, qty, rate, received_qty
-  sales_orders.csv     number, customer, deliver_by, status, item_code, qty, rate
-  prices.csv           item_code, price_list, amount, currency, supplier
-  boms.csv             bom, item_code, component, qty, amount
-  work_orders.csv      number, item_code, qty, start_on, status, component, required, available
-
-Every answer says how old the data is ("ERP data as of 2026-12-15 10:00"). Data older than the limit set on
-the admin page (24 hours by default) counts as unavailable, so the ticket goes to people. Order and work
-order files have one row per line: rows with the same number belong together.
-"""
-
 import csv
 import time
 from datetime import datetime
@@ -169,3 +150,4 @@ class FileImportAdapter(ErpAdapter):
 
 def from_settings(values: dict, secrets: dict) -> FileImportAdapter:
     return FileImportAdapter(import_dir(), float(values.get("max_age_hours") or 24))
+

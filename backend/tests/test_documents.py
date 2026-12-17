@@ -1,9 +1,3 @@
-"""Documents: upload checks, processing, approval, and search that respects the access rules.
-
-Uses offline fake embeddings (set in conftest.py). Test documents are titled 'pdtest ...' and removed afterwards.
-Run from the backend folder:  python -m pytest -v tests/test_documents.py
-"""
-
 import io
 import zipfile
 from uuid import uuid4
@@ -39,7 +33,6 @@ def client():
 
 @pytest.fixture(scope="module")
 def people(client):
-    """One logged-in token per person."""
     who = {"staff_prc": ("staff", "PRC"), "rep_prc": ("dept_rep", "PRC"), "head_prc": ("dept_head", "PRC"),
            "staff_fin": ("staff", "FIN"), "head_fin": ("dept_head", "FIN"), "eng": ("engineer", "ENG")}
     tokens = {}
@@ -71,11 +64,8 @@ def search(client, headers, query):
 
 
 def word() -> str:
-    """A made-up word that only one test document contains."""
     return f"zq{uuid4().hex[:10]}"
 
-
-# ---------------------------------------------------------------- who may upload, and what
 
 def test_staff_cannot_upload(client, people):
     assert upload(client, people["staff_prc"], "Some text for the test").status_code == 403
@@ -105,8 +95,6 @@ def test_same_file_twice_is_refused(client, people):
     assert upload(client, people["rep_prc"], text).status_code == 409
 
 
-# ---------------------------------------------------------------- processing
-
 def test_word_document_is_read(client, people):
     import docx
     secret = word()
@@ -133,23 +121,21 @@ def test_pdf_without_text_fails_with_a_clear_reason(client, people):
     assert client.post(f"/documents/{doc['id']}/approve", headers=people["head_prc"]).status_code == 409
 
 
-# ---------------------------------------------------------------- approval and search
-
 def test_ai_only_finds_approved_documents_the_person_may_read(client, people):
     secret = word()
     resp = upload(client, people["rep_prc"], f"Lead time for steel from Lembah Steel is 14 days. Code {secret}.")
     assert resp.status_code == 201
     doc_id, title = resp.json()["id"], resp.json()["title"]
 
-    assert title not in search(client, people["staff_prc"], secret)       # waiting for approval
-    assert title not in search(client, people["rep_prc"], secret)         # even the uploader: not approved yet
+    assert title not in search(client, people["staff_prc"], secret)
+    assert title not in search(client, people["rep_prc"], secret)
     assert client.post(f"/documents/{doc_id}/approve", headers=people["rep_prc"]).status_code == 403
     assert client.post(f"/documents/{doc_id}/approve", headers=people["head_fin"]).status_code == 404
     assert client.post(f"/documents/{doc_id}/approve", headers=people["head_prc"]).status_code == 200
 
-    assert title in search(client, people["staff_prc"], secret)           # Procurement staff: yes
-    assert title not in search(client, people["staff_fin"], secret)       # Finance staff: department-only
-    assert title not in search(client, people["eng"], secret)             # engineer: not technical
+    assert title in search(client, people["staff_prc"], secret)
+    assert title not in search(client, people["staff_fin"], secret)
+    assert title not in search(client, people["eng"], secret)
 
 
 def test_confidential_documents_reach_only_reps_and_heads(client, people):
@@ -187,3 +173,4 @@ def test_search_handles_hostile_queries(client, people):
         assert resp.status_code == 200
     assert client.post("/search", headers=people["staff_prc"], json={"query": "x" * 1001}).status_code == 422
     assert client.post("/search", json={"query": "steel"}).status_code == 401
+

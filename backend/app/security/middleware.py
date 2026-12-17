@@ -1,22 +1,9 @@
-"""Protection applied to every API request and response (Step 8).
-
-BodyLimit      refuses request bodies that are too big before they fill the server's memory: 1 MB for
-               normal requests, MAX_UPLOAD_MB (+1 MB for the form fields) for document uploads. It checks
-               the declared size first, and also counts the bytes as they arrive, because a client can
-               leave out the size or lie about it.
-SecurityHeaders adds headers that tell the browser to be strict with API responses: never guess a
-               file's type, never show the API inside another site's frame, never cache personal data,
-               and (in production) only ever use HTTPS.
-
-Both are plain ASGI middleware: they do not buffer responses, so file downloads still stream.
-"""
-
 from fastapi import HTTPException, status
 
 from app.config import get_settings
 
 NORMAL_LIMIT = 1024 * 1024
-DOCS_PATHS = ("/docs", "/redoc", "/openapi.json")   # the interactive docs need scripts and styles from a CDN
+DOCS_PATHS = ("/docs", "/redoc", "/openapi.json")
 
 
 def _too_large(limit: int) -> HTTPException:
@@ -52,7 +39,7 @@ class BodyLimit:
             if message["type"] == "http.request":
                 received += len(message.get("body", b""))
                 if received > limit:
-                    raise _too_large(limit)   # handled by FastAPI like any other 413
+                    raise _too_large(limit)
             return message
 
         await self.app(scope, counted_receive, send)
@@ -79,7 +66,6 @@ class SecurityHeaders:
         path = scope["path"]
         extra = list(self.base)
         if not path.startswith(DOCS_PATHS):
-            # The API only ever returns data, never pages: it may load nothing and be framed by nobody.
             extra.append((b"content-security-policy", b"default-src 'none'; frame-ancestors 'none'"))
             extra.append((b"cache-control", b"no-store"))
 
@@ -90,3 +76,4 @@ class SecurityHeaders:
             await send(message)
 
         await self.app(scope, receive, send_with_headers)
+

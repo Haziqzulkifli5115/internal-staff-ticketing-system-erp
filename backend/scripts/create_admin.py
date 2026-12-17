@@ -1,22 +1,13 @@
-"""Create the first admin account (or make an existing account admin).
-
-Nobody can sign up as admin; every new account starts as 'staff'. Run this once, then use that admin to
-give other people their roles (PATCH /admin/users/{id}).
-
-Run from the backend folder:
-    python scripts/create_admin.py
-"""
-
 import sys
 from getpass import getpass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.audit import audit  # noqa: E402
-from app.db import close_pool, system_db  # noqa: E402
-from app.security.email_rules import EmailRejected, check_signup_email  # noqa: E402
-from app.security.passwords import hash_password, password_problems  # noqa: E402
+from app.audit import audit
+from app.db import close_pool, system_db
+from app.security.email_rules import EmailRejected, check_signup_email
+from app.security.passwords import hash_password, password_problems
 
 
 def main() -> int:
@@ -58,3 +49,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+

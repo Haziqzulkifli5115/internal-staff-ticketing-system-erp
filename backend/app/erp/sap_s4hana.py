@@ -1,18 +1,3 @@
-"""SAP S/4HANA adapter: SAP's released OData V2 APIs, read with a display-only user.
-
-Service (under /sap/opu/odata/sap/)           Entity                       PartsDesk
-API_PRODUCT_SRV                               A_Product (+ to_Description)  Item
-API_MATERIAL_STOCK_SRV                        A_MatlStkInAcctMod            StockLine (unrestricted stock)
-API_PURCHASEORDER_PROCESS_SRV                 A_PurchaseOrder(Item)         PurchaseOrder (+ schedule lines)
-API_PRODUCTION_ORDER_2_SRV                    A_ProductionOrder_2           WorkOrder (+ components)
-API_BILL_OF_MATERIAL_SRV;v=0002               MaterialBOM                   Bom
-API_INFORECORD_PROCESS_SRV                    A_PurchasingInfoRecord        Price (purchasing info records)
-API_SALES_ORDER_SRV                           A_SalesOrder(Item)            SalesOrder
-
-Material numbers can be stored with leading zeros (000000000000100123); both forms are tried. Part cost is
-not offered: SAP keeps it in product costing, which needs a different API and authorisation.
-"""
-
 import httpx
 
 from app.erp.base import READ_ONLY_HINT, ConnectionTest, ErpAdapter, ERPUnavailable
@@ -220,3 +205,4 @@ def from_settings(values: dict, secrets: dict) -> SapS4Adapter:
     source = HttpSource(values["base_url"], headers={"Accept": "application/json"},
                         auth=httpx.BasicAuth(values["username"], secrets["password"]))
     return SapS4Adapter(source, values.get("sap_client", ""), values.get("plant", ""))
+

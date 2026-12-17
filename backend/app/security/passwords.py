@@ -1,5 +1,3 @@
-"""Password hashing (Argon2id) and password rules."""
-
 import hashlib
 import logging
 from pathlib import Path
@@ -15,9 +13,7 @@ log = logging.getLogger(__name__)
 MIN_LENGTH = 12
 MAX_LENGTH = 128
 
-_hasher = PasswordHasher()  # Argon2id with the library's recommended settings
-# Checked when the e-mail does not exist, so a wrong e-mail takes as long as a wrong password
-# (otherwise response time would reveal which e-mails have accounts).
+_hasher = PasswordHasher()
 _DUMMY_HASH = _hasher.hash("not-a-real-password-only-for-equal-timing")
 
 _COMMON = {
@@ -44,7 +40,6 @@ def needs_rehash(stored_hash: str) -> bool:
 
 
 def _found_in_breaches(password: str) -> bool:
-    """Have I Been Pwned, k-anonymity: only the first 5 characters of the SHA-1 hash leave the server."""
     digest = hashlib.sha1(password.encode("utf-8")).hexdigest().upper()
     try:
         resp = httpx.get(f"https://api.pwnedpasswords.com/range/{digest[:5]}", timeout=3,
@@ -57,7 +52,6 @@ def _found_in_breaches(password: str) -> bool:
 
 
 def password_problems(password: str, email: str = "", full_name: str = "") -> list[str]:
-    """Everything wrong with a new password, in plain words. Empty list = acceptable."""
     problems = []
     if len(password) < MIN_LENGTH:
         problems.append(f"Use at least {MIN_LENGTH} characters.")
@@ -78,3 +72,4 @@ def password_problems(password: str, email: str = "", full_name: str = "") -> li
     if not problems and get_settings().password_breach_check and _found_in_breaches(password):
         problems.append("This password appeared in a known data breach. Choose another one.")
     return problems
+

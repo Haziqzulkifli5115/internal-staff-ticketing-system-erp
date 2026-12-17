@@ -1,19 +1,8 @@
-"""What every ERP adapter must provide, and the "No ERP" adapter.
-
-An adapter:
-  * declares which lookups its ERP can answer (`capabilities`); PartsDesk never asks for the others,
-  * answers them in the common format (app/erp/models.py),
-  * only ever READS, with a login that the ERP itself limits to reading,
-  * raises ERPUnavailable when the ERP is down or slow, so the ticket goes to people instead,
-  * can test its own connection (`test_connection`) for the admin's "Test connection" button.
-"""
-
 import re
 from dataclasses import dataclass, field
 
 from app.erp.models import Bom, Item, Price, PurchaseOrder, SalesOrder, StockLine, WorkOrder
 
-# Every lookup the agent knows. An adapter supports some or all of them.
 ALL_TOOLS = ("stock", "purchase_orders", "work_orders", "bom", "item_prices", "part_cost", "sales_orders")
 
 TOOL_HELP = {
@@ -26,8 +15,6 @@ TOOL_HELP = {
     "sales_orders": "customer orders and delivery dates for a finished part",
 }
 
-# Codes and document numbers from a question are checked before they reach any ERP: letters, digits and a
-# few separators only. Adapters still escape them for their own query language.
 _SAFE_CODE = re.compile(r"^[A-Z0-9][A-Z0-9._/-]{0,39}$")
 
 
@@ -40,12 +27,11 @@ def clean_code(value: str | None) -> str | None:
 
 
 class ERPUnavailable(Exception):
-    """The ERP did not answer (down, slow, wrong address, login refused)."""
+    pass
 
 
 class NotSupported(Exception):
-    """This ERP (or this customer's set-up of it) cannot answer this lookup, e.g. a stock balance that the
-    API does not return. The question goes to people instead of being answered with a wrong zero."""
+    pass
 
 
 @dataclass
@@ -53,7 +39,7 @@ class Check:
     name: str
     ok: bool
     detail: str = ""
-    warn: bool = False     # passed, but something for the admin to check by hand
+    warn: bool = False
 
 
 @dataclass
@@ -76,7 +62,7 @@ class ErpAdapter:
     provider = "base"
     label = "ERP"
     capabilities: frozenset[str] = frozenset()
-    as_of: str | None = None   # set by adapters whose data is a copy (file import): "2026-12-15 10:00"
+    as_of: str | None = None
 
     def item(self, code: str) -> Item | None: raise NotImplementedError
     def stock(self, code: str) -> list[StockLine]: raise NotImplementedError
@@ -92,8 +78,6 @@ class ErpAdapter:
 
 
 class NoErp(ErpAdapter):
-    """PartsDesk without an ERP: the AI answers from documents; questions that need live data go to people."""
-
     provider = "none"
     label = "No ERP"
 
@@ -101,3 +85,4 @@ class NoErp(ErpAdapter):
         result = ConnectionTest()
         result.add("No ERP", True, "PartsDesk answers from documents only")
         return result
+

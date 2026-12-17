@@ -1,11 +1,3 @@
-"""Sorting a ticket without the AI: used when the AI is not asked (daily AI limit reached) or not reachable.
-
-A simple word list per department, from the same scopes the AI is given (DEPARTMENT_SCOPE in agent.py).
-It only has to be good enough to put the ticket in front of the right people: they can still re-route it.
-Words in the subject count double. When nothing matches, the department the requester suggested is used,
-otherwise IT (who own PartsDesk itself and can pass it on).
-"""
-
 import re
 
 KEYWORDS: dict[str, tuple[str, ...]] = {
@@ -47,3 +39,4 @@ def guess_priority(subject: str, question: str) -> str:
         if _score(text, URGENT[level]):
             return level
     return "medium"
+

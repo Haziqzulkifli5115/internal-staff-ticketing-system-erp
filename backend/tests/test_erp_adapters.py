@@ -1,12 +1,3 @@
-"""Every ERP adapter, tested with recorded replies in that ERP's own format (no real ERP needed).
-
-What is checked for each: the right call is made, the reply is translated into the common format
-(app/erp/models.py), and the connection test reports sensibly. These tests do not prove that a particular
-customer's ERP answers exactly like this; that is the one check left for when a customer connects one.
-
-Run from the backend folder:  python -m pytest -v tests/test_erp_adapters.py
-"""
-
 import json
 import os
 import time
@@ -29,8 +20,6 @@ from app.erp.sql_account import SigV4, SqlAccountAdapter
 
 
 class Recorded:
-    """Stands in for HttpSource: answers each call with `handler(method, path, params, body)`."""
-
     def __init__(self, handler):
         self.handler = handler
         self.calls: list[tuple] = []
@@ -46,8 +35,6 @@ class Recorded:
             raise answer
         return answer
 
-
-# ---------------------------------------------------------------- Odoo (JSON-2)
 
 ODOO = {
     "product.product": [{"id": 7, "default_code": "RM-FST-M10B", "name": "Hex bolt M10", "uom_id": [1, "Units"],
@@ -94,8 +81,8 @@ def test_odoo_translates_products_stock_and_orders():
 
 def test_odoo_bom_is_per_piece_and_costed_from_component_cost():
     bom = odoo().bom("RM-FST-M10B")
-    assert bom.lines[0].qty == 2                      # 20 for a batch of 10
-    assert bom.material_cost == pytest.approx(0.6)    # 2 x 0.30
+    assert bom.lines[0].qty == 2
+    assert bom.material_cost == pytest.approx(0.6)
 
 
 def test_odoo_work_orders_and_prices():
@@ -110,8 +97,6 @@ def test_odoo_connection_test_catches_a_key_that_can_write():
     assert odoo(write_allowed=False).test_connection().ok
     assert not odoo(write_allowed=True).test_connection().ok
 
-
-# ---------------------------------------------------------------- SAP S/4HANA (OData V2)
 
 def s4_handler(method, path, params, body):
     flt = params.get("$filter", "")
@@ -144,13 +129,13 @@ def s4_handler(method, path, params, body):
 def test_sap_s4_translates_products_stock_and_purchase_orders():
     src = Recorded(s4_handler)
     erp = SapS4Adapter(src, sap_client="100", plant="1010")
-    assert erp.item("RM-1").name == "Bolt"                              # the English description
+    assert erp.item("RM-1").name == "Bolt"
     assert erp.stock("RM-1")[0].on_hand == 300 and erp.stock("RM-1")[0].warehouse == "Plant 1010 / 101A"
     assert any("Plant eq '1010'" in (c[2] or {}).get("$filter", "") for c in src.calls)
     assert all((c[2] or {}).get("sap-client") == "100" for c in src.calls)
     po = erp.purchase_orders_for_item("RM-1")[0]
     assert (po.number, po.due_on, po.status, po.received_pct) == ("4500000001", "2025-12-20", "released", 40)
-    assert po.lines[0].rate == 0.31                                     # 31 per 100 pieces
+    assert po.lines[0].rate == 0.31
     assert erp.item_prices("RM-1")[0].amount == 0.31
     assert erp.bom("RM-1").lines[0].qty == 1.4
 
@@ -166,8 +151,6 @@ def test_sap_s4_escapes_quotes_in_codes():
     SapS4Adapter(src).item("A'B")
     assert "'A''B'" in src.calls[0][2]["$filter"]
 
-
-# ---------------------------------------------------------------- SAP Business One (Service Layer)
 
 def b1(any_filter_supported=True, expire_once=False):
     state = {"logins": 0, "expired": expire_once}
@@ -221,8 +204,6 @@ def test_sap_b1_falls_back_when_the_any_filter_is_not_supported():
     assert erp.purchase_orders_for_item("A1")[0].number == "812"
 
 
-# ---------------------------------------------------------------- Dynamics 365 Business Central
-
 def bc_handler(method, path, params, body):
     if path == "/companies":
         return {"value": [{"id": "c0ffee", "name": "Tekmotif"}]}
@@ -262,8 +243,6 @@ def test_dynamics_bc_rejects_odd_tenant_names():
                       {"client_secret": "z"})
 
 
-# ---------------------------------------------------------------- AutoCount (AOTG)
-
 def aotg():
     def handler(method, path, params, body):
         if path.endswith("TokenAuth/Authenticate"):
@@ -285,7 +264,7 @@ def test_autocount_logs_in_with_the_book_key_and_reads():
     assert erp.src.headers["SOTC_AUTH"] == "SAMc13a36d2"
     assert erp.stock("FG-1")[0].on_hand == 80
     assert [p.amount for p in erp.item_prices("FG-1")] == [7.2, 12]
-    assert erp.capabilities == {"stock", "item_prices"}     # no path set for orders
+    assert erp.capabilities == {"stock", "item_prices"}
 
 
 def test_autocount_paths_must_stay_on_the_aotg_server():
@@ -295,10 +274,7 @@ def test_autocount_paths_must_stay_on_the_aotg_server():
                       {"password": "p", "book_api_key": "k"})
 
 
-# ---------------------------------------------------------------- SQL Account (SigV4)
-
 def test_sigv4_matches_the_aws_test_suite():
-    """AWS SigV4 test suite case get-vanilla: a known request must give the known signature."""
     request = httpx.Request("GET", "https://example.amazonaws.com/")
     SigV4("AKIDEXAMPLE", "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY", "us-east-1", "service")(
         request, now=datetime(2015, 8, 30, 12, 36, 0, tzinfo=UTC))
@@ -314,11 +290,9 @@ def test_sql_account_reads_prices_and_refuses_to_guess_stock():
     erp = SqlAccountAdapter(Recorded(handler))
     assert erp.item("FG-1").name == "Bracket"
     assert [p.price_list for p in erp.item_prices("FG-1")] == ["Reference cost", "Reference price", "Price per BOX"]
-    with pytest.raises(NotSupported):      # no balance in the reply: never answer "0 in stock"
+    with pytest.raises(NotSupported):
         erp.stock("FG-1")
 
-
-# ---------------------------------------------------------------- generic REST
 
 MAPPING = {
     "item": {"path": "/items/{code}", "list": "", "fields": {"code": "sku", "name": "title", "uom": "unit"}},
@@ -351,8 +325,6 @@ def test_generic_rest_paths_must_stay_on_the_api(path):
         GenericRestAdapter(Recorded(lambda *a: None), {"item": {"path": path, "fields": {}}})
 
 
-# ---------------------------------------------------------------- file import
-
 def write_csv(folder, name, header, rows):
     (folder / name).write_text("\n".join([header] + rows) + "\n", encoding="utf-8")
 
@@ -379,8 +351,6 @@ def test_file_import_treats_old_files_as_unavailable(tmp_path):
         FileImportAdapter(tmp_path, max_age_hours=24).item("FG-1")
 
 
-# ---------------------------------------------------------------- the settings each ERP needs
-
 def test_every_erp_in_the_list_can_be_built_from_its_settings(tmp_path, monkeypatch):
     sample = {"url": "https://erp.example.com", "text": "x", "secret": "s", "number": "24", "checkbox": "false",
               "textarea": json.dumps(MAPPING)}
@@ -399,7 +369,7 @@ def test_settings_are_checked_and_secrets_kept():
     current = registry.ConnectionSettings("odoo", {"base_url": "https://o.example"}, {"api_key": "old-key"})
     cfg = registry.merge("odoo", {"base_url": "https://o2.example/"}, {}, current)
     assert cfg.values["base_url"] == "https://o2.example" and cfg.secrets == {"api_key": "old-key"}
-    assert cfg.values["currency"] == "MYR"                                    # the default
+    assert cfg.values["currency"] == "MYR"
     with pytest.raises(ValueError, match="Not a setting"):
         registry.merge("odoo", {"password": "x"}, {}, current)
     with pytest.raises(ValueError, match="Fill in"):
@@ -422,3 +392,4 @@ def test_in_docker_an_erp_on_localhost_is_reached_on_the_host(monkeypatch):
     monkeypatch.setattr(get_settings(), "localhost_alias", "host.docker.internal")
     assert registry._reachable({"base_url": "http://localhost:8090"})["base_url"] == "http://host.docker.internal:8090"
     assert registry._reachable({"base_url": "https://erp.example.com"})["base_url"] == "https://erp.example.com"
+

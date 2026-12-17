@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { ErrorBox, Spinner } from "@/components/ui";
 import { api } from "@/lib/api";
+import AuthFrame from "@/components/AuthFrame";
 
 function ResetForm() {
   const token = useSearchParams().get("token") ?? "";
@@ -51,5 +52,5 @@ function ResetForm() {
 }
 
 export default function ResetPasswordPage() {
-  return <div className="center-page"><Suspense fallback={<Spinner />}><ResetForm /></Suspense></div>;
+  return <AuthFrame><Suspense fallback={<Spinner />}><ResetForm /></Suspense></AuthFrame>;
 }

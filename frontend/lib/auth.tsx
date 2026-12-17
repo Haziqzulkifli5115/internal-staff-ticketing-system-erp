@@ -21,7 +21,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setAccessToken(null);
       setUser(null);
     });
-    // Still logged in from before? The refresh cookie says so.
     refreshSession().then((session) => {
       setUser(session?.user ?? null);
       setLoading(false);
@@ -38,7 +37,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       await api(`/auth/logout${everywhere ? "?everywhere=true" : ""}`, { method: "POST", retry: false });
     } catch {
-      // already logged out on the server
     }
     setAccessToken(null);
     setUser(null);

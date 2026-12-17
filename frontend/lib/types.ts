@@ -67,7 +67,6 @@ export interface Department {
   name: string;
 }
 
-/** PostgreSQL text timestamps ("2026-12-14 04:06:00.12+00") to a Date. */
 export function parseTime(value: string | null): Date | null {
   if (!value) return null;
   const iso = value.replace(" ", "T").replace(/([+-]\d{2})$/, "$1:00");

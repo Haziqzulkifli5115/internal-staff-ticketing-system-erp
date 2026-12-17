@@ -1,20 +1,3 @@
-"""The PartsDesk background worker. Keep it running next to the API.
-
-    python scripts/worker.py               2 threads (WORKER_THREADS in .env)
-    python scripts/worker.py --threads 4   more at once: each thread handles one ticket or document
-    python scripts/worker.py --once        do what is waiting now, then stop (handy for checks)
-
-What it does:
-  * runs the AI on new tickets
-  * reads uploaded documents (text, chunks, embeddings)
-  * sends queued e-mails
-  * once a minute: moves tickets past their deadline up to the head, then management
-
-You can run it more than once (two terminals, or two machines): they never take the same item, and the
-deadline check runs in only one of them each minute. Stop it with Ctrl+C; an item it was working on is
-picked up again automatically a few minutes later.
-"""
-
 import argparse
 import logging
 import os
@@ -26,20 +9,19 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import redis  # noqa: E402
+import redis
 
-from app import jobs  # noqa: E402
-from app.config import get_settings  # noqa: E402
-from app.db import close_pool, open_pool  # noqa: E402
-from app.tickets.service import check_overdue  # noqa: E402
+from app import jobs
+from app.config import get_settings
+from app.db import close_pool, open_pool
+from app.tickets.service import check_overdue
 
 log = logging.getLogger("partsdesk.worker")
-POLL_SECONDS = 5           # look for work at least this often, even without a wake-up
+POLL_SECONDS = 5
 SLA_EVERY_SECONDS = 60
 
 
 def blocking_redis() -> redis.Redis:
-    """A separate connection for waiting: the shared one gives up after 2 seconds."""
     s = get_settings()
     return redis.Redis(host=s.redis_host, port=s.redis_port, password=s.redis_password.get_secret_value(),
                        socket_timeout=POLL_SECONDS + 5, socket_connect_timeout=2, decode_responses=True)
@@ -52,18 +34,17 @@ def work_loop(name: str, stop: threading.Event) -> None:
             handled = jobs.run_once(name)
             if handled:
                 log.info("%s handled %s item(s)", name, handled)
-        except Exception:  # noqa: BLE001 - e.g. the database restarted; try again shortly
+        except Exception:
             log.exception("%s: unexpected problem; trying again in %s s", name, POLL_SECONDS)
             stop.wait(POLL_SECONDS)
             continue
         try:
-            r.brpop([jobs.WAKE_KEY], timeout=POLL_SECONDS)   # sleep until the API says there is work
+            r.brpop([jobs.WAKE_KEY], timeout=POLL_SECONDS)
         except redis.RedisError:
             stop.wait(POLL_SECONDS)
 
 
 def housekeeping(name: str, stop: threading.Event) -> None:
-    """Heartbeat (so /health and check_setup can see a worker) and the once-a-minute deadline check."""
     from app.cache import get_redis
     last_sla = 0.0
     while not stop.is_set():
@@ -74,14 +55,13 @@ def housekeeping(name: str, stop: threading.Event) -> None:
         if time.monotonic() - last_sla >= SLA_EVERY_SECONDS:
             last_sla = time.monotonic()
             try:
-                # Only one worker per minute, if several are running
                 if get_redis().set("pd:sla:lock", name, nx=True, ex=SLA_EVERY_SECONDS - 5):
                     moved = check_overdue()
                     if moved:
                         log.info("Deadline check: %s ticket(s) moved up", moved)
             except redis.RedisError:
-                moved = check_overdue()   # no Redis: still run it (worst case twice in a minute)
-            except Exception:  # noqa: BLE001
+                moved = check_overdue()
+            except Exception:
                 log.exception("Deadline check failed; trying again next minute")
         stop.wait(20)
 
@@ -122,3 +102,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+

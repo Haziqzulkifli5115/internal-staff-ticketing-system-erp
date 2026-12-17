@@ -1,9 +1,3 @@
-"""PartsDesk API.
-
-Run from the backend folder:  uvicorn app.main:app --reload --port 8000
-API documentation:            http://localhost:8000/docs
-"""
-
 import logging
 from contextlib import asynccontextmanager
 
@@ -36,19 +30,16 @@ async def lifespan(_: FastAPI):
     close_pool()
 
 
-_production = get_settings().is_production   # also refuses to start on unsafe production settings
+_production = get_settings().is_production
 app = FastAPI(title="PartsDesk API", version="0.8.0", lifespan=lifespan,
               description="Internal staff ticketing with AI for Tekmotif Auto Components (test data).",
-              # No public map of the API in production
               docs_url=None if _production else "/docs", redoc_url=None if _production else "/redoc",
               openapi_url=None if _production else "/openapi.json")
 
-# The middleware added LAST runs FIRST: security headers on every answer, then the size limit, then CORS.
 app.add_middleware(
     CORSMiddleware,
-    # Only the PartsDesk web app may call the API from a browser (plus the dev server, outside production)
     allow_origins=[get_settings().frontend_url] + ([] if _production else ["http://localhost:3000"]),
-    allow_credentials=True,  # the refresh cookie
+    allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["Authorization", "Content-Type"],
 )
@@ -69,7 +60,6 @@ def auth_error(_: Request, error: AuthError) -> JSONResponse:
 
 @app.exception_handler(RequestValidationError)
 def bad_input(_: Request, error: RequestValidationError) -> JSONResponse:
-    """Say which field is wrong, but never echo what was sent: it could be a password or an attack string."""
     problems = [{"field": ".".join(str(p) for p in e.get("loc", [])[1:]) or "body", "problem": e.get("msg", "invalid")}
                 for e in error.errors()]
     return JSONResponse({"detail": "Some of the input is not valid.", "problems": problems},
@@ -78,7 +68,6 @@ def bad_input(_: Request, error: RequestValidationError) -> JSONResponse:
 
 @app.exception_handler(Exception)
 def unexpected(request: Request, error: Exception) -> JSONResponse:
-    """Log the details for us; show the user nothing that helps an attacker."""
     log.exception("Unhandled error on %s %s", request.method, request.url.path)
     return JSONResponse({"detail": "Something went wrong on our side. Please try again."},
                         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -95,7 +84,6 @@ def check_database() -> dict:
             return {"ok": False, "detail": f"missing extensions: {', '.join(missing)}"}
         return {"ok": True}
     except Exception as error:
-        # Only the error type goes out: connection details stay in the server log.
         return {"ok": False, "detail": type(error).__name__}
 
 
@@ -112,6 +100,6 @@ def health(response: Response) -> dict:
     checks = {"database": check_database(), "redis": check_redis()}
     healthy = all(c["ok"] for c in checks.values())
     response.status_code = 200 if healthy else 503
-    # The worker is reported but does not make the API unhealthy: the API itself still works without it.
     worker = "inline" if jobs.inline() else {True: "running", False: "not running", None: "unknown"}[jobs.worker_alive()]
     return {"status": "ok" if healthy else "degraded", "checks": checks, "worker": worker}
+

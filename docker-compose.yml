@@ -1,10 +1,3 @@
-# PartsDesk: services that run in Docker.
-# Step 1: database (PostgreSQL + pgvector), Redis (cache, rate limits, job queue) and Mailpit (test inbox).
-# Later steps add ERPNext, the backend, the worker and the frontend.
-#
-# Values come from the .env file in this folder (copy .env.example to .env first).
-# Every port is bound to 127.0.0.1, so nothing is reachable from other computers on the network.
-
 name: partsdesk
 
 services:
@@ -15,11 +8,9 @@ services:
       POSTGRES_USER: ${DB_USER:-partsdesk}
       POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
     ports:
-      # 5440 on your computer, so it does not clash with a PostgreSQL you installed yourself (5432) or Langfuse (5433)
       - "127.0.0.1:${DB_PORT:-5440}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
-      # Runs once, the first time the database is created: turns on pgvector and the other extensions
       - ./db/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-partsdesk} -d ${DB_NAME:-partsdesk}"]
@@ -45,12 +36,10 @@ services:
     restart: unless-stopped
 
   mailpit:
-    # Catches every e-mail the system sends, so you can test without a real mailbox.
-    # Inbox in the browser: http://localhost:8025
     image: axllent/mailpit:latest
     ports:
-      - "127.0.0.1:8025:8025"   # web inbox
-      - "127.0.0.1:1025:1025"   # SMTP the backend sends to
+      - "127.0.0.1:8025:8025"
+      - "127.0.0.1:1025:1025"
     restart: unless-stopped
 
 volumes:

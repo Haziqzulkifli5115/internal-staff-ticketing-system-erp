@@ -1,5 +1,3 @@
-"""Text of the account e-mails."""
-
 from app.config import get_settings
 
 SIGNATURE = "\n\nPartsDesk, {company}\nThis is an automatic message. If you did not expect it, you can ignore it."
@@ -41,3 +39,4 @@ def account_locked(name: str, minutes: int) -> tuple[str, str]:
     return "Your PartsDesk account was locked", _sign(
         f"Hi {name},\n\nThere were too many wrong password attempts on your account, so it is locked for "
         f"{minutes} minutes. If this was not you, reset your password and tell IT.")
+

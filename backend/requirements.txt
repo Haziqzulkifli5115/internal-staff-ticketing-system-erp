@@ -1,6 +1,3 @@
-# Python 3.11 or newer. Install inside the virtual environment:  python -m pip install -r requirements.txt
-# More packages are added step by step (LangGraph, LangChain, bcrypt, PyJWT, Celery, Langfuse ...).
-
 fastapi==0.162.5
 uvicorn[standard]==0.54.0
 pydantic-settings==2.16.3

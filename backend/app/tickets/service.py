@@ -1,5 +1,3 @@
-"""Ticket helpers used by the API and the background checks: notifications and response deadlines."""
-
 import logging
 from uuid import UUID
 
@@ -14,7 +12,6 @@ log = logging.getLogger(__name__)
 
 
 def department_people(conn: Connection, department: UUID | str, roles=("dept_rep",)) -> list[dict]:
-    """Active reps of a department (given by id or code); falls back to its head."""
     people = conn.execute(
         """SELECT u.email::text AS email, u.full_name FROM users u JOIN departments d ON d.id = u.department_id
            WHERE (d.id::text = %s OR d.code = %s) AND u.role::text = ANY(%s)
@@ -26,7 +23,6 @@ def department_people(conn: Connection, department: UUID | str, roles=("dept_rep
 
 
 def notify_department(ticket_id: UUID, why: str) -> None:
-    """Send a ticket to its department's reps (or head), and start the response clock."""
     with system_db() as conn:
         t = conn.execute(
             """UPDATE tickets t SET sla_due_at = now() + make_interval(hours => (
@@ -56,10 +52,6 @@ def notify_requester(conn: Connection, ticket_id: UUID, text: str) -> None:
 
 
 def check_overdue() -> int:
-    """Tickets past their response deadline climb one level: department head, then management.
-
-    Run every minute by the worker (scripts/worker.py), or by hand: scripts/check_sla.py.
-    """
     count = 0
     with system_db() as conn:
         rows = conn.execute(
@@ -88,3 +80,4 @@ def check_overdue() -> int:
                          (t["id"], Jsonb({"level": level})))
             count += 1
     return count
+

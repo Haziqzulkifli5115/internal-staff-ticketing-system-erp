@@ -1,11 +1,3 @@
-"""Step 8: the background worker, the daily AI limits and the production settings check.
-
-The worker functions are called with only=<id>, so the tests never touch tickets or documents of yours
-that happen to be waiting in the same database.
-
-Run from the backend folder:  python -m pytest -v tests/test_worker.py
-"""
-
 import hashlib
 from uuid import uuid4
 
@@ -48,7 +40,6 @@ def requester():
 
 
 def waiting_ticket(email: str, question="How many RM-FST-M10B do we have in stock, available now?") -> str:
-    """A ticket saved the way the API saves it in worker mode: status 'new', nobody working on it yet."""
     with owner() as conn:
         ticket_id = conn.execute(
             """INSERT INTO tickets (requester_id, subject, question)
@@ -68,14 +59,12 @@ def claim_row(ticket_id):
         return conn.execute("SELECT attempts FROM work_claims WHERE target_id = %s", (ticket_id,)).fetchone()
 
 
-# ---------------------------------------------------------------- the worker
-
 def test_worker_runs_the_ai_on_a_waiting_ticket(client, requester):
     ticket_id = waiting_ticket(requester)
     assert jobs.run_ticket("pytest", only=ticket_id) is True
     assert ticket(ticket_id)["status"] == "ai_answered"
-    assert claim_row(ticket_id) is None                       # finished work leaves no claim behind
-    assert jobs.run_ticket("pytest", only=ticket_id) is False  # nothing left to do
+    assert claim_row(ticket_id) is None
+    assert jobs.run_ticket("pytest", only=ticket_id) is False
 
 
 def test_two_workers_never_take_the_same_ticket(client, requester):
@@ -119,7 +108,6 @@ def test_worker_reads_a_waiting_document(client, requester):
 
 
 def test_inline_mode_leaves_nothing_for_a_worker(client, requester):
-    """Tests run JOBS_MODE=inline: the API reserves and finishes the ticket itself."""
     h = auth(login(client, requester, GOOD_PASSWORD).json()["access_token"])
     resp = client.post("/tickets", headers=h, json={"subject": "Leave", "question": "How do I apply for annual leave?"})
     assert resp.status_code == 201
@@ -127,8 +115,6 @@ def test_inline_mode_leaves_nothing_for_a_worker(client, requester):
     assert ticket(ticket_id)["status"] != "new"
     assert claim_row(ticket_id) is None
 
-
-# ---------------------------------------------------------------- daily AI limits
 
 def test_over_the_daily_ai_limit_the_ticket_goes_to_people(client, requester, monkeypatch):
     monkeypatch.setattr(get_settings(), "ai_user_daily_limit", 0)
@@ -139,8 +125,6 @@ def test_over_the_daily_ai_limit_the_ticket_goes_to_people(client, requester, mo
     assert t["status"] == "escalated"
     assert any("limit" in m["body"] for m in t["messages"] if m["author_type"] == "ai")
 
-
-# ---------------------------------------------------------------- production settings
 
 def settings(**overrides) -> Settings:
     good = {"app_env": "production", "jwt_secret": "x" * 40, "db_password": "Qw8-long-random-db-pass",
@@ -169,3 +153,4 @@ def test_unsafe_production_settings_stop_the_api(override, problem):
 
 def test_development_does_not_need_production_settings():
     assert not settings(app_env="development", jwt_secret="short", cookie_secure=False).is_production
+

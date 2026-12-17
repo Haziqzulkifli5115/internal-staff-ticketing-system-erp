@@ -1,17 +1,3 @@
-"""SAP Business One adapter (also the version for SAP HANA): the Service Layer (OData v4) under /b1s/v2.
-
-Login: POST /b1s/v2/Login with company database, user and password returns a session cookie (B1SESSION),
-which the HTTP client keeps. Sessions expire after about 30 minutes; a refused request logs in again once.
-
-Service Layer entity                    PartsDesk
-Items (+ ItemWarehouseInfoCollection)   Item, StockLine (in stock, committed, ordered per warehouse)
-PurchaseOrders (+ DocumentLines)        PurchaseOrder
-ProductionOrders (+ lines)              WorkOrder
-ProductTrees (+ lines)                  Bom (line price x quantity as material cost)
-Items.ItemPrices + PriceLists           Price
-Orders (+ DocumentLines)                SalesOrder
-"""
-
 from app.erp.base import ALL_TOOLS, READ_ONLY_HINT, ConnectionTest, ErpAdapter, ERPUnavailable
 from app.erp.http import HttpSource, day, num, odata_quote
 from app.erp.models import (Bom, BomLine, Item, MaterialNeed, OrderLine, Price, PurchaseOrder, SalesOrder,
@@ -47,7 +33,7 @@ class SapB1Adapter(ErpAdapter):
         except ERPUnavailable as error:
             if "401" not in str(error):
                 raise
-            self._login()             # the session expired
+            self._login()
             return self.src.call("GET", ROOT + path, params=params)
 
     def _rows(self, path: str, **query) -> list[dict]:
@@ -68,8 +54,6 @@ class SapB1Adapter(ErpAdapter):
                 for w in it.get("ItemWarehouseInfoCollection", []) if num(w.get("InStock")) or num(w.get("Ordered"))]
 
     def _documents(self, entity: str, code: str) -> list[dict]:
-        """Open documents that contain the item. Uses an `any` filter; older Service Layers that refuse it
-        get the latest open documents filtered here instead."""
         select = "DocNum,CardName,DocDate,DocDueDate,DocumentStatus,DocumentLines"
         try:
             return self._rows(entity, filter=f"DocumentStatus eq 'bost_Open' and "
@@ -173,3 +157,4 @@ class SapB1Adapter(ErpAdapter):
 def from_settings(values: dict, secrets: dict) -> SapB1Adapter:
     source = HttpSource(values["base_url"], verify=values.get("allow_self_signed") != "true")
     return SapB1Adapter(source, values["company_db"], values["username"], secrets["password"])
+

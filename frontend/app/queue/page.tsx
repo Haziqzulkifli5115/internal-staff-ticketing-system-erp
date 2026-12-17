@@ -24,7 +24,7 @@ export default function QueuePage() {
   useEffect(() => {
     const load = () => api<Ticket[]>("/tickets?scope=department&limit=200").then(setTickets).catch(setError);
     load();
-    const timer = setInterval(load, 30_000);   // new escalations appear without reloading
+    const timer = setInterval(load, 30_000);
     return () => clearInterval(timer);
   }, []);
 

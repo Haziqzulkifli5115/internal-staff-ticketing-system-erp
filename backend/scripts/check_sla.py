@@ -1,19 +1,12 @@
-"""Find tickets past their response deadline and remind the department head, then management.
-
-Run from the backend folder:
-    python scripts/check_sla.py          check once
-    python scripts/check_sla.py --loop   every 5 minutes (Ctrl+C to stop); a Docker worker in Step 8
-"""
-
 import sys
 import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.db import close_pool  # noqa: E402
-from app.mailer import send_pending  # noqa: E402
-from app.tickets.service import check_overdue  # noqa: E402
+from app.db import close_pool
+from app.mailer import send_pending
+from app.tickets.service import check_overdue
 
 
 def main() -> None:
@@ -35,3 +28,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+

@@ -1,16 +1,3 @@
-"""Create or update the PartsDesk database tables.
-
-Runs every file in db/migrations that has not run yet, in order (001, 002, ...), each in its own
-transaction, and remembers it in the schema_migrations table. Then it makes sure the backend's own
-login (APP_DB_USER) exists with only the rights it needs.
-
-Run from the backend folder with the virtual environment active:
-    python scripts/migrate.py           apply what is new
-    python scripts/migrate.py --status  only show what has and has not run
-
-Never edit a migration that has already run; add a new numbered file instead.
-"""
-
 import hashlib
 import sys
 from pathlib import Path
@@ -19,7 +6,7 @@ import psycopg
 from psycopg import sql
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from app.config import ROOT, get_settings  # noqa: E402
+from app.config import ROOT, get_settings
 
 MIGRATIONS_DIR = ROOT / "db" / "migrations"
 
@@ -29,7 +16,6 @@ def checksum(text: str) -> str:
 
 
 def ensure_app_login(conn: psycopg.Connection, user: str, password: str) -> None:
-    """The backend logs in as a normal user: not superuser, cannot skip row-level security."""
     exists = conn.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (user,)).fetchone()
     verb = "ALTER" if exists else "CREATE"
     conn.execute(sql.SQL(
@@ -45,7 +31,6 @@ def grant_app_rights(conn: psycopg.Connection, user: str, database: str) -> None
         "GRANT USAGE ON SCHEMA public TO {app}",
         "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {app}",
         "GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {app}",
-        # Belt and braces on top of the policies and triggers:
         "REVOKE ALL ON schema_migrations FROM {app}",
         "REVOKE UPDATE, DELETE, TRUNCATE ON audit_log FROM {app}",
     ):
@@ -116,3 +101,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+

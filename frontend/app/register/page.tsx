@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { ErrorBox } from "@/components/ui";
 import { api } from "@/lib/api";
 import { Department } from "@/lib/types";
+import AuthFrame from "@/components/AuthFrame";
 
 export default function RegisterPage() {
   const [departments, setDepartments] = useState<Department[]>([]);
@@ -41,19 +42,19 @@ export default function RegisterPage() {
 
   if (done) {
     return (
-      <div className="center-page">
+      <AuthFrame>
         <div className="card auth-card">
           <h2>Check your inbox</h2>
           <p>{done}</p>
           <p className="muted">The confirmation link works once and expires in 24 hours.</p>
           <Link href="/login">Back to log in</Link>
         </div>
-      </div>
+      </AuthFrame>
     );
   }
 
   return (
-    <div className="center-page">
+    <AuthFrame>
       <form className="card auth-card" onSubmit={submit}>
         <h2>Create your account</h2>
         <ErrorBox error={error} />
@@ -81,6 +82,6 @@ export default function RegisterPage() {
         <button className="button primary" disabled={busy}>{busy ? "Creating..." : "Create account"}</button>
         <div className="auth-links"><Link href="/login">I already have an account</Link></div>
       </form>
-    </div>
+    </AuthFrame>
   );
 }

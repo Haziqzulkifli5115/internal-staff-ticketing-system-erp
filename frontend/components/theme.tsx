@@ -7,15 +7,15 @@ const KEY = "partsdesk-theme";
 
 function stored(): Theme {
   try {
-    return localStorage.getItem(KEY) === "light" ? "light" : "dark";
+    const saved = localStorage.getItem(KEY);
+    if (saved === "light" || saved === "dark") return saved;
   } catch {
-    return "dark"; // storage blocked: dark is the default look
   }
+  return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 
-/** Dark by default; the choice is remembered in this browser only. */
 export function useTheme(): [Theme, (t: Theme) => void] {
-  const [theme, setThemeState] = useState<Theme>("dark");
+  const [theme, setThemeState] = useState<Theme>("light");
 
   useEffect(() => {
     const t = stored();
@@ -29,14 +29,12 @@ export function useTheme(): [Theme, (t: Theme) => void] {
     try {
       localStorage.setItem(KEY, t);
     } catch {
-      // not remembered; still applied for this visit
     }
   }, []);
 
   return [theme, setTheme];
 }
 
-/** Applies the remembered theme on pages without the app frame (login, register...). */
 export function ThemeSync() {
   useTheme();
   return null;

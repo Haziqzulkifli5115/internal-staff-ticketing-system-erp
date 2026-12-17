@@ -1,14 +1,3 @@
-"""Step 9: PartsDesk works with any ERP through adapters, or with no ERP at all.
-
-* ERPNext's records are translated into the common format (app/erp/models.py)
-* only lookups the connected ERP supports are run; with "No ERP" questions needing live data go to people
-* the admin chooses the ERP and saves its login; the password is stored encrypted and never sent back
-
-The admin tests save settings in your database, so they put back what was there afterwards.
-
-Run from the backend folder:  python -m pytest -v tests/test_erp.py
-"""
-
 import json
 
 import pytest
@@ -32,11 +21,7 @@ def lookup(tool, code=None, number=None):
     return ErpLookup(tool=tool, item_code=code, document_no=number)
 
 
-# ---------------------------------------------------------------- the common format
-
 class RawERPNext:
-    """ERPNext's JSON as it really comes back, including a submitted order still labelled 'Draft'."""
-
     def purchase_order(self, number):
         return {"name": number, "supplier": "Fastenex (test)", "transaction_date": "2026-12-01",
                 "schedule_date": "2026-12-20", "status": "Draft", "docstatus": 1, "per_received": 40,
@@ -47,7 +32,7 @@ def test_erpnext_records_become_the_common_format():
     po = ERPNextAdapter(RawERPNext()).purchase_order("PUR-ORD-2026-00009")
     assert po.number == "PUR-ORD-2026-00009" and po.supplier == "Fastenex (test)"
     assert po.due_on == "2026-12-20" and po.received_pct == 40
-    assert po.status == "submitted (open)"            # ERPNext's own quirk is handled inside the adapter
+    assert po.status == "submitted (open)"
     assert po.lines[0].item_code == "RM-FST-M10B" and po.lines[0].qty == 5000 and po.lines[0].rate == 0.31
 
 
@@ -59,8 +44,6 @@ def test_the_offline_erp_goes_through_the_same_translation():
     assert erp.test_connection().ok
 
 
-# ---------------------------------------------------------------- what the connected ERP can answer
-
 def test_without_an_erp_nothing_is_looked_up(monkeypatch):
     monkeypatch.setattr(tools, "get_erp", NoErp)
     result = tools.run_lookups([lookup("stock", "RM-FST-M10B")], "staff", "PRD")
@@ -68,7 +51,6 @@ def test_without_an_erp_nothing_is_looked_up(monkeypatch):
 
 
 class StockOnly(ERPNextAdapter):
-    """An ERP that can only report stock, like a simple accounting package."""
     capabilities = frozenset({"stock"})
 
 
@@ -91,8 +73,6 @@ def test_ordinary_codes_from_any_erp_are_accepted():
         assert clean_code(code) == code.upper()
 
 
-# ---------------------------------------------------------------- the whole flow with no ERP
-
 @pytest.fixture(scope="module")
 def client():
     clean_up()
@@ -113,11 +93,8 @@ def test_a_live_data_question_goes_to_people_when_no_erp_is_connected(client, mo
     assert any("not connected" in m["body"] for m in t["messages"] if m["author_type"] == "ai")
 
 
-# ---------------------------------------------------------------- Admin › ERP connection
-
 @pytest.fixture
 def saved_connection(monkeypatch):
-    """Put back whatever ERP connection was saved before the test, and make sure a key exists."""
     if not get_settings().erp_secret_key.get_secret_value():
         monkeypatch.setattr(get_settings(), "erp_secret_key", SecretStr(Fernet.generate_key().decode()))
     with owner() as conn:
@@ -183,7 +160,6 @@ def test_secrets_are_stored_encrypted_and_never_sent_back(client, admin_h, saved
     assert json.loads(decrypt(row["api_secret_enc"])) == {"password": "very-secret-erp-password"}
     assert "very-secret" not in logged["d"]
 
-    # Changing only the address keeps the saved password
     body["values"]["base_url"] = "https://b1-new:50000"
     resp = client.put("/admin/erp", headers=admin_h, json={"provider": "sap_b1", "values": body["values"]})
     assert resp.status_code == 200 and resp.json()["secrets_set"] == {"password": True}
@@ -193,3 +169,4 @@ def test_no_erp_can_be_chosen_and_tested(client, admin_h, saved_connection):
     assert client.post("/admin/erp/test", headers=admin_h, json={"provider": "none"}).json()["ok"] is True
     resp = client.put("/admin/erp", headers=admin_h, json={"provider": "none"})
     assert resp.status_code == 200 and resp.json()["capabilities"] == []
+

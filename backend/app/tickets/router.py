@@ -1,5 +1,3 @@
-"""Ticket endpoints: /tickets/..."""
-
 import hashlib
 from typing import Literal
 from uuid import UUID, uuid4
@@ -144,7 +142,7 @@ def open_ticket(body: TicketIn, request: Request, background: BackgroundTasks, u
         conn.execute("INSERT INTO ticket_events (ticket_id, actor_id, event_type, data) VALUES (%s, %s, 'created', %s)",
                      (ticket_id, user.id, Jsonb({"department_hint": body.department_hint} if body.department_hint else {})))
         row = _ticket(conn, ticket_id)
-    jobs.ticket_created(background, ticket_id, body.department_hint)   # the AI works after the reply
+    jobs.ticket_created(background, ticket_id, body.department_hint)
     return row
 
 
@@ -168,7 +166,7 @@ def list_tickets(scope: Literal["mine", "assigned", "department", "all"] = "all"
         params.append(status_filter)
     sql = TICKET_SQL + (" WHERE " + " AND ".join(where) if where else "") + \
         " ORDER BY t.created_at DESC LIMIT %s OFFSET %s"
-    with user_db(user.id) as conn:   # row-level security limits this to tickets you may see
+    with user_db(user.id) as conn:
         return conn.execute(sql, (*params, limit, offset)).fetchall()
 
 
@@ -216,7 +214,6 @@ def add_message(ticket_id: UUID, body: MessageIn, request: Request, background: 
                             WHERE id = %s""", (new_status, user.id, new_status, ticket_id))
             service.notify_requester(conn, ticket_id, f"{user.full_name} ({user.department_name}) replied:\n\n{body.body}")
         elif requester and not staff and ticket["status"] in ("ai_answered", "resolved", "waiting_on_requester"):
-            # A follow-up from the requester puts the ticket back in front of people
             conn.execute("UPDATE tickets SET status = 'escalated' WHERE id = %s", (ticket_id,))
             notify_department_why = f"{user.full_name} added a follow-up:\n\n{body.body}"
         conn.execute("INSERT INTO ticket_events (ticket_id, actor_id, event_type, data) VALUES (%s, %s, 'message', %s)",
@@ -277,7 +274,6 @@ def change_ticket(ticket_id: UUID, change: TicketChange, request: Request, backg
             ticket = _ticket(conn, ticket_id)
             if not _is_department_staff(user, ticket):
                 raise HTTPException(status.HTTP_403_FORBIDDEN, "Only staff of the ticket's department.")
-            # Record the change first: after a re-route this department can no longer see (or log on) the ticket
             conn.execute("INSERT INTO ticket_events (ticket_id, actor_id, event_type, data) VALUES (%s, %s, 'changed', %s)",
                          (ticket_id, user.id, Jsonb(change.model_dump(exclude_none=True))))
             new_department = None
@@ -309,15 +305,13 @@ def change_ticket(ticket_id: UUID, change: TicketChange, request: Request, backg
     except errors.InsufficientPrivilege:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "You cannot make that change.") from None
     if rerouted:
-        # Done as the system, after the checks above: the database would (rightly) refuse to let this
-        # department move a ticket to where it can no longer see it.
         with system_db() as conn:
             conn.execute("""UPDATE tickets SET department_id = %s, assigned_to = NULL, status = 'escalated'
                             WHERE id = %s AND department_id = %s""",
                          (new_department, ticket_id, ticket["department_id"]))
         service.notify_department(ticket_id, f"{user.full_name} ({user.department_name}) sent this ticket to your department.")
     jobs.emails_queued(background)
-    with system_db() as conn:   # after re-routing the old department may no longer see it
+    with system_db() as conn:
         return _ticket(conn, ticket_id)
 
 
@@ -352,3 +346,4 @@ def save_as_knowledge(ticket_id: UUID, message_id: UUID, background: BackgroundT
             raise HTTPException(status.HTTP_409_CONFLICT, "This answer is already saved.") from None
     jobs.document_saved(background, doc_id)
     return {"document_id": doc_id, "message": "Saved. The department head approves it before the AI uses it."}
+

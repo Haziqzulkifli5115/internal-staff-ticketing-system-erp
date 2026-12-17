@@ -1,9 +1,3 @@
-"""Document processing and search.
-
-Processing runs as the system (only the system may write chunks). Search runs as the person asking,
-so row-level security decides which chunks they, and therefore the AI answering them, can see.
-"""
-
 import logging
 from dataclasses import dataclass
 from uuid import UUID
@@ -18,12 +12,11 @@ from app.documents.extract import FileRejected, extract
 log = logging.getLogger(__name__)
 
 
-def stored_file(doc_id: UUID) -> "Path":  # noqa: F821
+def stored_file(doc_id: UUID) -> "Path":
     return get_settings().upload_path / f"{doc_id}.bin"
 
 
 def process_document(doc_id: UUID) -> None:
-    """Read the stored file, split it, embed it, save the chunks. Never raises: failures are recorded."""
     with system_db() as conn:
         doc = conn.execute("""UPDATE documents SET processing_state = 'processing', processing_error = NULL
                               WHERE id = %s AND processing_state IN ('pending', 'failed')
@@ -88,7 +81,7 @@ by_keyword AS (
       AND (%(department)s::text IS NULL OR d.department_id = (SELECT id FROM departments WHERE code = %(department)s))
     ORDER BY ts_rank_cd(c.content_tsv, q.terms) DESC
     LIMIT 40),
-fused AS (   -- reciprocal rank fusion: good in either list = high; good in both = highest
+fused AS (
     SELECT id, sum(1.0 / (60 + rank)) AS score FROM (
         SELECT * FROM by_meaning UNION ALL SELECT * FROM by_keyword) both_lists
     GROUP BY id)
@@ -105,7 +98,6 @@ LIMIT %(limit)s
 
 def search(user_id: UUID | None, query: str, limit: int = 6, department: str | None = None,
            as_system: bool = False) -> list[Hit]:
-    """Hybrid search (meaning + keywords) over approved documents the person may read."""
     query = " ".join(query.split())[:1000]
     if not query:
         return []
@@ -113,7 +105,7 @@ def search(user_id: UUID | None, query: str, limit: int = 6, department: str | N
     params = {"embedding": embedding, "text": query, "department": department, "limit": limit}
     context = system_db() if as_system else user_db(user_id)
     with context as conn:
-        # Keep scanning the vector index until enough rows pass the access rules (pgvector 0.8+)
         conn.execute("SET LOCAL hnsw.iterative_scan = 'relaxed_order'")
         rows = conn.execute(SEARCH_SQL, params).fetchall()
     return [Hit(**row) for row in rows]
+

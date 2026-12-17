@@ -1,18 +1,3 @@
-"""Microsoft Dynamics 365 Business Central adapter: the standard API v2.0.
-
-Login: OAuth client credentials with a Microsoft Entra app registration (tenant ID, client ID, client
-secret), scope https://api.businesscentral.dynamics.com/.default. In Business Central the app is registered
-under "Microsoft Entra Applications" with a read-only permission set (e.g. D365 READ).
-
-API v2.0 entity                          PartsDesk
-items                                    Item, StockLine (inventory, all locations), Price (unit cost/price)
-purchaseOrders (+ purchaseOrderLines)    PurchaseOrder
-salesOrders (+ salesOrderLines)          SalesOrder
-
-The standard API has no production orders or BOMs, so work orders, BOM and part cost are not offered; a
-customer's partner can publish custom API pages for them.
-"""
-
 import time
 
 import httpx
@@ -25,8 +10,6 @@ API = "https://api.businesscentral.dynamics.com/v2.0"
 
 
 class TokenProvider:
-    """Gets and renews the Microsoft access token (valid about an hour)."""
-
     def __init__(self, tenant: str, client_id: str, client_secret: str):
         self.url = f"https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token"
         self.form = {"grant_type": "client_credentials", "client_id": client_id, "client_secret": client_secret,
@@ -161,3 +144,4 @@ def from_settings(values: dict, secrets: dict) -> DynamicsBCAdapter:
     return DynamicsBCAdapter(HttpSource(base, headers={"Accept": "application/json"}),
                              TokenProvider(values["tenant_id"], values["client_id"], secrets["client_secret"]),
                              values["company_name"], values.get("currency") or "MYR")
+

@@ -1,2 +1,1 @@
-# Only for the load test (README Step 8). Separate so the app itself does not need it.
 locust>=2.32

@@ -1,14 +1,3 @@
-"""ERP lookups for the agent, with the access rules from the proposal applied to live data.
-
-Works the same with any ERP: the adapter (app/erp/registry.py) answers in the common format
-(app/erp/models.py), and only lookups the connected ERP supports are run. With "No ERP", nothing is looked
-up and a question that needed live data goes to people.
-
-Everyone may see stock, order dates and production plans. Prices are confidential: Procurement and Finance
-reps and heads, and management. Part costs: Finance reps and heads, and management. A lookup someone may not
-see is not run at all; the agent records it as "needs confidential information" and hands the ticket to people.
-"""
-
 from dataclasses import dataclass, field
 from datetime import date
 
@@ -23,8 +12,8 @@ MAX_LOOKUPS = 6
 @dataclass
 class Fact:
     text: str
-    doctype: str      # the kind of ERP record, e.g. "Purchase Order" (shown with the source)
-    name: str         # its number or item code
+    doctype: str
+    name: str
 
 
 @dataclass
@@ -32,7 +21,7 @@ class ErpResult:
     facts: list[Fact] = field(default_factory=list)
     denied: list[str] = field(default_factory=list)
     unavailable: bool = False
-    not_connected: list[str] = field(default_factory=list)   # lookups this installation's ERP cannot answer
+    not_connected: list[str] = field(default_factory=list)
 
 
 def can_see_prices(role: str, dept: str) -> bool:
@@ -64,8 +53,6 @@ def _po_text(po: PurchaseOrder, prices: bool, only_item: str | None = None) -> s
 
 
 def run_lookups(lookups: list[ErpLookup], role: str, dept: str, handling_dept: str | None = None) -> ErpResult:
-    """handling_dept: the department the ticket goes to. Its reps will read the ticket, so confidential
-    figures are only used when BOTH the requester and that department may see them."""
     result = ErpResult()
     if not lookups:
         return result
@@ -78,7 +65,7 @@ def run_lookups(lookups: list[ErpLookup], role: str, dept: str, handling_dept: s
         return result
     seen = set()
     for lookup in lookups[:MAX_LOOKUPS]:
-        code = clean_code(lookup.item_code)            # never pass odd text to the ERP
+        code = clean_code(lookup.item_code)
         number = clean_code(lookup.document_no)
         key = (lookup.tool, code, number)
         if key in seen or not (code or number):
@@ -163,7 +150,8 @@ def run_lookups(lookups: list[ErpLookup], role: str, dept: str, handling_dept: s
         except ERPUnavailable:
             result.unavailable = True
             break
-    if erp.as_of:   # a copy of the ERP's data (file import): say how old it is
+    if erp.as_of:
         for fact in result.facts:
             fact.text += f" (ERP data as of {erp.as_of})"
     return result
+

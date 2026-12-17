@@ -1,5 +1,3 @@
-"""Document endpoints: /documents/... and /search."""
-
 import hashlib
 from datetime import date
 from typing import Literal
@@ -87,7 +85,7 @@ DOC_SQL = """
 
 def _one(conn, doc_id: UUID) -> dict:
     row = conn.execute(DOC_SQL + " WHERE d.id = %s", (doc_id,)).fetchone()
-    if row is None:   # not there, or not allowed to see it: same answer
+    if row is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Document not found.")
     return row
 
@@ -126,7 +124,7 @@ async def upload(request: Request, background: BackgroundTasks,
     s.upload_path.mkdir(parents=True, exist_ok=True)
     service.stored_file(doc_id).write_bytes(data)
     try:
-        with user_db(user.id) as conn:   # row-level security checks: own department, rep or head
+        with user_db(user.id) as conn:
             conn.execute(
                 """INSERT INTO documents (id, department_id, title, description, sensitivity, is_technical,
                        status, file_name, file_size_bytes, sha256, storage_path, effective_date, uploaded_by)
@@ -217,7 +215,7 @@ def _decide(doc_id: UUID, user: CurrentUser, request: Request, new_status: str, 
                                 rejected_reason = coalesce(%s, rejected_reason)
                             WHERE id = %s RETURNING id""",
                          (new_status, new_status, user.id, new_status, reason, doc_id)).fetchone()
-            if changed is None:   # visible (e.g. a general document) but owned by another department
+            if changed is None:
                 raise HTTPException(status.HTTP_403_FORBIDDEN, "Only the head of this document's department can do this.")
             audit(conn, f"document.{new_status}", actor_id=user.id, actor_role=user.role, target_type="document",
                   target_id=doc_id, ip=client_of(request).ip, details={"reason": reason} if reason else None)
@@ -284,3 +282,4 @@ def search(body: SearchIn, user: CurrentUser = Depends(current_user)):
     enforce(f"search:user:{user.id}", limit=60, window_seconds=60)
     hits = service.search(user.id, body.query, body.limit, body.department_code)
     return [HitOut(**{k: getattr(h, k) for k in HitOut.model_fields}) for h in hits]
+

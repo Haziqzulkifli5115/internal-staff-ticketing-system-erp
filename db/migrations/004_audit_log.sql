@@ -1,11 +1,9 @@
--- 004: audit log. Rows can be added but never changed or removed.
-
 CREATE TABLE audit_log (
     id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     occurred_at timestamptz NOT NULL DEFAULT now(),
-    actor_id    uuid,            -- no foreign key: the record stays even if the user is removed
+    actor_id    uuid,
     actor_role  text,
-    action      text NOT NULL CHECK (action ~ '^[a-z_.]{3,60}$'),   -- e.g. auth.login_failed, document.viewed
+    action      text NOT NULL CHECK (action ~ '^[a-z_.]{3,60}$'),
     target_type text CHECK (length(target_type) <= 60),
     target_id   text CHECK (length(target_id) <= 140),
     ip_address  inet,

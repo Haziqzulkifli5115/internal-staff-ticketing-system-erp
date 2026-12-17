@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { ErrorBox } from "@/components/ui";
 import { api } from "@/lib/api";
+import AuthFrame from "@/components/AuthFrame";
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState("");
@@ -22,7 +23,7 @@ export default function ForgotPasswordPage() {
   }
 
   return (
-    <div className="center-page">
+    <AuthFrame>
       <form className="card auth-card" onSubmit={submit}>
         <h2>Reset your password</h2>
         {message ? <p>{message}</p> : (
@@ -36,6 +37,6 @@ export default function ForgotPasswordPage() {
         )}
         <div className="auth-links"><Link href="/login">Back to log in</Link></div>
       </form>
-    </div>
+    </AuthFrame>
   );
 }

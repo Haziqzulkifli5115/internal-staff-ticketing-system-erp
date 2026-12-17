@@ -1,5 +1,3 @@
-"""Account endpoints: /auth/..."""
-
 from fastapi import APIRouter, BackgroundTasks, Cookie, Depends, Query, Request, Response, status
 
 from app.auth import service
@@ -17,7 +15,6 @@ REFRESH_COOKIE = "pd_refresh"
 
 def _set_refresh_cookie(response: Response, token: str) -> None:
     s = get_settings()
-    # httpOnly: page scripts cannot read it. SameSite=Strict: other sites cannot make the browser send it.
     response.set_cookie(REFRESH_COOKIE, token, httponly=True, secure=s.cookie_secure, samesite="strict",
                         max_age=s.refresh_token_days * 86400, path="/auth")
 
@@ -62,7 +59,6 @@ def verify_email(body: TokenIn, request: Request):
 
 @router.get("/verify-email", response_model=MessageOut, include_in_schema=False)
 def verify_email_link(request: Request, token: str = Query(min_length=20, max_length=100, pattern=r"^[A-Za-z0-9_-]+$")):
-    """The link in the e-mail lands here until the Next.js site exists (Step 7)."""
     return verify_email(TokenIn(token=token), request)
 
 
@@ -71,7 +67,7 @@ def login(body: LoginIn, request: Request, response: Response, background: Backg
     client = client_of(request)
     enforce(f"login:ip:{client.ip}", limit=30, window_seconds=900)
     enforce(f"login:email:{normalize_email(body.email)}", limit=10, window_seconds=900)
-    jobs.emails_queued(background)  # e.g. the "account locked" e-mail
+    jobs.emails_queued(background)
     return _session_out(response, service.login(body.email, body.password, client))
 
 
@@ -113,3 +109,4 @@ def reset_password(body: ResetPasswordIn, request: Request, background: Backgrou
 def me(user: CurrentUser = Depends(current_user)):
     return UserOut(id=user.id, email=user.email, full_name=user.full_name, role=user.role,
                    department_code=user.department_code, department_name=user.department_name)
+

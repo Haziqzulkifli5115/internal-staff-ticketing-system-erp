@@ -1,5 +1,3 @@
-"""Who is calling: checks the access token on every protected request."""
-
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -38,8 +36,6 @@ def current_user(creds: HTTPAuthorizationCredentials | None = Depends(_bearer)) 
         user_id, session_id = UUID(claims["sub"]), UUID(claims["sid"])
     except (jwt.PyJWTError, ValueError, KeyError):
         raise _unauthorized() from None
-    # The session must still be live and the user still active: logout, password reset or an admin
-    # deactivating someone takes effect immediately, not when the 15-minute token expires.
     with system_db() as conn:
         row = conn.execute(
             """SELECT u.id, u.email::text AS email, u.full_name, u.role::text AS role, u.department_id,
@@ -63,3 +59,4 @@ def require_role(*roles: str):
 def client_of(request: Request) -> Client:
     return Client(ip=request.client.host if request.client else None,
                   user_agent=request.headers.get("user-agent"))
+

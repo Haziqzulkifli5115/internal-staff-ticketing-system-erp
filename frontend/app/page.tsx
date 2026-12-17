@@ -5,7 +5,6 @@ import { useEffect } from "react";
 import { Spinner } from "@/components/ui";
 import { isDeptStaff, useAuth } from "@/lib/auth";
 
-/** Send everyone to the page they use most. */
 export default function Home() {
   const { user, loading } = useAuth();
   const router = useRouter();

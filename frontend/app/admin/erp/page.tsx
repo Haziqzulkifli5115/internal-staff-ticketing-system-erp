@@ -65,11 +65,9 @@ export default function ErpConnectionPage() {
     setProvider(code);
     setTest(null);
     setSecrets({});
-    // Back to the saved settings for the saved ERP, otherwise start from that ERP's defaults
     setValues(current && code === current.provider ? current.values : {});
   }
 
-  // Only this ERP's fields are sent; secrets left empty keep the saved ones
   const body = () => {
     const fields = chosen?.fields ?? [];
     return {
@@ -97,7 +95,7 @@ export default function ErpConnectionPage() {
     await api<Connection>("/admin/erp", { method: "PUT", json: body() });
     await load();
     setSaved(true);
-    setTest(await api<TestResult>("/admin/erp/test", { method: "POST" }));   // test what was saved
+    setTest(await api<TestResult>("/admin/erp/test", { method: "POST" }));
     setCurrent(await api<Connection>("/admin/erp"));
   });
 

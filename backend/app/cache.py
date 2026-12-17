@@ -1,5 +1,3 @@
-"""Redis client: used later for caching, rate limiting and the background job queue."""
-
 from functools import lru_cache
 
 import redis
@@ -18,3 +16,4 @@ def get_redis() -> redis.Redis:
         socket_connect_timeout=2,
         decode_responses=True,
     )
+

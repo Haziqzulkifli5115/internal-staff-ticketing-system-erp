@@ -17,7 +17,7 @@ export default function TicketTable({ tickets, showRequester = false }: { ticket
       <tbody>
         {tickets.map((t) => (
           <tr key={t.id} className={isOverdue(t) ? "overdue" : undefined}>
-            <td><Link href={`/tickets/${t.id}`}>{t.ticket_no}</Link></td>
+            <td className="num"><Link href={`/tickets/${t.id}`}>{t.ticket_no}</Link></td>
             <td><Link href={`/tickets/${t.id}`}>{t.subject}</Link></td>
             {showRequester && <td>{t.requester_name} <span className="muted">({t.requester_department})</span></td>}
             <td>{t.department_name ?? <span className="muted">sorting...</span>}</td>
