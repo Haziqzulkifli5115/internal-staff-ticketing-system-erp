@@ -28,7 +28,10 @@ const nextConfig = {
   poweredByHeader: false,
   output: "standalone",
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      { source: "/((?!_next/static|_next/image|favicon.ico).*)", headers: [{ key: "Cache-Control", value: "no-store, max-age=0" }] },
+    ];
   },
 };
 

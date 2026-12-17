@@ -6,7 +6,7 @@ import { Suspense, useEffect, useState } from "react";
 import AuthFrame from "@/components/AuthFrame";
 import { Logo } from "@/components/icons";
 import { ErrorBox, Spinner } from "@/components/ui";
-import { useAuth } from "@/lib/auth";
+import { canOpen, homeFor, lastUserId, rememberUser, useAuth } from "@/lib/auth";
 
 function LoginForm() {
   const { user, login } = useAuth();
@@ -18,11 +18,15 @@ function LoginForm() {
   const [busy, setBusy] = useState(false);
 
   const next = params.get("next");
-  const target = next && next.startsWith("/") && !next.startsWith("//") ? next : "/";
 
   useEffect(() => {
-    if (user) router.replace(target);
-  }, [user, router, target]);
+    if (!user) return;
+    const previous = lastUserId();
+    const samePerson = previous === null || previous === user.id;
+    const safe = !!next && next.startsWith("/") && !next.startsWith("//");
+    rememberUser(user);
+    router.replace(safe && samePerson && canOpen(next, user) ? next : homeFor(user));
+  }, [user, router, next]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();

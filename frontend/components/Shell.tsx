@@ -51,7 +51,7 @@ export default function Shell({ title, actions, aside, hideTitle = false, childr
     { href: "/admin/erp", label: "ERP connection", icon: <IconPlug />, show: user.role === "admin" },
   ] as NavLink[]).filter((l) => l.show);
 
-  const signOut = () => logout().then(() => router.replace("/login"));
+  const signOut = () => { logout(); };
 
   return (
     <div className={navOpen ? "app nav-open" : "app"}>

@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { Spinner } from "@/components/ui";
-import { isDeptStaff, useAuth } from "@/lib/auth";
+import { homeFor, useAuth } from "@/lib/auth";
 
 export default function Home() {
   const { user, loading } = useAuth();
@@ -11,11 +11,7 @@ export default function Home() {
 
   useEffect(() => {
     if (loading) return;
-    if (!user) router.replace("/login");
-    else if (user.role === "admin") router.replace("/admin");
-    else if (user.role === "management") router.replace("/overview");
-    else if (isDeptStaff(user)) router.replace("/queue");
-    else router.replace("/tickets");
+    router.replace(user ? homeFor(user) : "/login");
   }, [user, loading, router]);
 
   return <div className="center-page"><Spinner /></div>;
