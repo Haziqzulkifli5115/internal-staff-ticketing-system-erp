@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import PartDrawing from "@/components/PartDrawing";
+import PartsScene from "@/components/PartsScene";
+import { useErpConnected } from "@/lib/features";
 import Shell from "@/components/Shell";
 import { IconSend } from "@/components/icons";
 import { ErrorBox, StatusBadge } from "@/components/ui";
@@ -97,6 +98,7 @@ export default function NewTicketPage() {
   }
 
   const firstName = user?.full_name.split(/\s+/)[0] ?? "";
+  const erp = useErpConnected();
 
   return (
     <Shell title="Ask a question" hideTitle aside={<RecentQuestions />}>
@@ -104,10 +106,10 @@ export default function NewTicketPage() {
         <div className="ask-top">
           <div className="ask-greeting">
             <h1>{greeting()}, {firstName}. What do you need to know?</h1>
-            <p>Answers come from approved company documents and live ERP data, with the sources shown.
+            <p>Answers come from approved company documents{erp ? " and live ERP data" : ""}, with the sources shown.
               Anything urgent, confidential or unclear goes to the right department.</p>
           </div>
-          <PartDrawing className="animate" />
+          <PartsScene className="compact" />
         </div>
 
         <ErrorBox error={error} />

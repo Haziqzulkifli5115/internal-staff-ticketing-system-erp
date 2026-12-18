@@ -1,12 +1,11 @@
 import type { Metadata, Viewport } from "next";
-import { Big_Shoulders, IBM_Plex_Mono, Instrument_Sans } from "next/font/google";
+import { JetBrains_Mono, Outfit } from "next/font/google";
 import { ThemeSync } from "@/components/theme";
 import { AuthProvider } from "@/lib/auth";
 import "./globals.css";
 
-const display = Big_Shoulders({ subsets: ["latin"], axes: ["opsz"], variable: "--font-display" });
-const text = Instrument_Sans({ subsets: ["latin"], variable: "--font-text" });
-const code = IBM_Plex_Mono({ subsets: ["latin"], weight: ["400", "500"], variable: "--font-code" });
+const text = Outfit({ subsets: ["latin"], variable: "--font-text" });
+const code = JetBrains_Mono({ subsets: ["latin"], weight: ["400", "500"], variable: "--font-code" });
 
 export const metadata: Metadata = {
   title: "PartsDesk",
@@ -15,14 +14,14 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f3f6f9" },
-    { media: "(prefers-color-scheme: dark)", color: "#0b2540" },
+    { media: "(prefers-color-scheme: light)", color: "#e4e3de" },
+    { media: "(prefers-color-scheme: dark)", color: "#111214" },
   ],
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${display.variable} ${text.variable} ${code.variable}`}>
+    <html lang="en" className={`${text.variable} ${code.variable}`} data-theme="dark">
       <body>
         <ThemeSync />
         <AuthProvider>{children}</AuthProvider>

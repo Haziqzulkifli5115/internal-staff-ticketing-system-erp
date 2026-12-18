@@ -13,6 +13,11 @@ import { Spinner } from "./ui";
 
 type NavLink = { href: string; label: string; icon: React.ReactNode; show: boolean };
 
+function initials(name: string) {
+  const parts = name.replace(/[^\p{L}\s'-]/gu, " ").split(/\s+/).filter(Boolean);
+  return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase() || "?";
+}
+
 export default function Shell({ title, actions, aside, hideTitle = false, children }: {
   title: string;
   actions?: React.ReactNode;
@@ -77,8 +82,8 @@ export default function Shell({ title, actions, aside, hideTitle = false, childr
         </nav>
         <div className="sidebar-foot">
           <div className="theme-switch" role="group" aria-label="Appearance">
-            <button onClick={() => setTheme("light")} aria-pressed={theme === "light"}><IconSun size={16} /> Sheet</button>
-            <button onClick={() => setTheme("dark")} aria-pressed={theme === "dark"}><IconMoon size={16} /> Blueprint</button>
+            <button onClick={() => setTheme("light")} aria-pressed={theme === "light"}><IconSun size={16} /> Light</button>
+            <button onClick={() => setTheme("dark")} aria-pressed={theme === "dark"}><IconMoon size={16} /> Dark</button>
           </div>
           <button className="nav-link" onClick={signOut}><IconLogout /><span>Log out</span></button>
         </div>
@@ -92,20 +97,15 @@ export default function Shell({ title, actions, aside, hideTitle = false, childr
             {navOpen ? <IconClose /> : <IconMenu />}
           </button>
           <div className="tb-cell tb-title">
-            <span className="tb-cap">Sheet</span>
+            <span className="tb-cap">PartsDesk</span>
             {hideTitle ? <span className="tb-heading">{title}</span> : <h1 className="tb-heading">{title}</h1>}
           </div>
           <div className="tb-cell tb-person">
-            <span className="tb-cap">Signed in as</span>
-            <span className="tb-value">{user.full_name}</span>
-          </div>
-          <div className="tb-cell tb-meta">
-            <span className="tb-cap">Department</span>
-            <span className="tb-value">{user.department_name}</span>
-          </div>
-          <div className="tb-cell tb-meta">
-            <span className="tb-cap">Role</span>
-            <span className="tb-value">{ROLE_LABEL[user.role]}</span>
+            <span className="avatar" aria-hidden="true">{initials(user.full_name)}</span>
+            <span className="tb-person-words">
+              <span className="tb-value">{user.full_name}</span>
+              <span className="tb-cap">{ROLE_LABEL[user.role]}, {user.department_name}</span>
+            </span>
           </div>
           {actions && <div className="tb-cell tb-actions">{actions}</div>}
         </header>

@@ -11,10 +11,11 @@ function Svg({ size = 18, className, children }: P & { children: React.ReactNode
 
 export function Logo({ size = 22 }: P) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path d="M12 2.5 20.2 7.25v9.5L12 21.5 3.8 16.75v-9.5z" stroke="currentColor" strokeWidth="1.9" strokeLinejoin="round" />
-      <circle cx="12" cy="12" r="3.6" stroke="currentColor" strokeWidth="1.9" />
-      <path d="M12 6.2v1.6M12 16.2v1.6M6.2 12h1.6M16.2 12h1.6" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9"
+         strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 4h16v12.5H10L5.5 20.5v-4H4z" />
+      <circle cx="12" cy="10.25" r="2.9" />
+      <path d="M12 5.6v1.2M12 13.7v1.2M7.35 10.25h1.2M15.45 10.25h1.2" strokeWidth="1.4" />
     </svg>
   );
 }

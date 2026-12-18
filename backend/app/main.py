@@ -17,7 +17,7 @@ from app.documents.router import router as documents_router
 from app.tickets.router import router as tickets_router
 from app.cache import get_redis
 from app.config import get_settings
-from app.db import close_pool, get_pool, open_pool
+from app.db import close_pool, get_pool, open_pool, system_db
 from app.security.middleware import BodyLimit, SecurityHeaders
 
 log = logging.getLogger("partsdesk")
@@ -97,6 +97,19 @@ def check_redis() -> dict:
         return {"ok": True}
     except Exception as error:
         return {"ok": False, "detail": type(error).__name__}
+
+
+@app.get("/features", summary="Whether an ERP is connected (yes or no only, never which one); no login needed")
+def features() -> dict:
+    from app.erp.registry import from_env
+    try:
+        with system_db() as conn:
+            row = conn.execute("SELECT provider FROM erp_connection WHERE id = 1").fetchone()
+        provider = row["provider"] if row else from_env().provider
+    except Exception:
+        log.warning("Could not read the ERP connection for /features", exc_info=True)
+        provider = "none"
+    return {"erp": provider != "none"}
 
 
 @app.get("/health")

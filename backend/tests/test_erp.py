@@ -171,3 +171,9 @@ def test_no_erp_can_be_chosen_and_tested(client, admin_h, saved_connection):
     resp = client.put("/admin/erp", headers=admin_h, json={"provider": "none"})
     assert resp.status_code == 200 and resp.json()["capabilities"] == []
 
+
+def test_features_says_only_whether_an_erp_is_connected(client):
+    resp = client.get("/features")
+    assert resp.status_code == 200
+    assert set(resp.json()) == {"erp"} and isinstance(resp.json()["erp"], bool)
+
