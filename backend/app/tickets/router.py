@@ -56,7 +56,7 @@ class TicketChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
     department_code: str | None = Field(default=None, pattern=r"^[A-Z]{2,5}$")
     priority: Literal["low", "medium", "high", "critical"] | None = None
-    status: Literal["in_progress", "waiting_on_requester", "resolved", "closed"] | None = None
+    status: Literal["in_progress", "waiting_on_requester", "resolved"] | None = None
     assign_to_email: str | None = Field(default=None, max_length=254)
 
 
@@ -67,6 +67,7 @@ class SourceOut(BaseModel):
     erp_doctype: str | None
     erp_name: str | None
     snippet: str | None
+    used: bool
 
 
 class MessageOut(BaseModel):
@@ -93,6 +94,7 @@ class TicketOut(BaseModel):
     requester_name: str
     requester_department: str
     assigned_to_name: str | None
+    assigned_to: UUID | None
     ai_confidence: float | None
     answer_accepted: bool | None
     sla_due_at: str | None
@@ -181,10 +183,12 @@ def get_ticket(ticket_id: UUID, user: CurrentUser = Depends(current_user)):
                WHERE m.ticket_id = %s ORDER BY m.created_at""", (ticket_id,)).fetchall()
         sources = conn.execute(
             """SELECT s.message_id, s.kind::text AS kind, s.document_id, s.document_title, s.erp_doctype, s.erp_name,
-                      s.snippet FROM ticket_sources s JOIN ticket_messages m ON m.id = s.message_id
+                      s.snippet, s.used FROM ticket_sources s JOIN ticket_messages m ON m.id = s.message_id
                WHERE m.ticket_id = %s ORDER BY s.id""", (ticket_id,)).fetchall()
+    handles_it = user.role == "management" or (
+        user.role in ("dept_rep", "dept_head") and user.department_code == ticket["department_code"])
     for m in messages:
-        m["sources"] = [s for s in sources if s["message_id"] == m["id"]]
+        m["sources"] = [s for s in sources if s["message_id"] == m["id"] and (s["used"] or handles_it)]
     return {**ticket, "messages": messages}
 
 
@@ -195,14 +199,12 @@ def add_message(ticket_id: UUID, body: MessageIn, request: Request, background: 
     notify_department_why = None
     with user_db(user.id) as conn:
         ticket = _ticket(conn, ticket_id)
-        staff = _is_department_staff(user, ticket)
         requester = ticket["requester_id"] == user.id
+        staff = _is_department_staff(user, ticket) and not requester
         if not (staff or requester):
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Only the requester and the department can reply.")
         if body.internal and not staff:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Only department staff can write internal notes.")
-        if ticket["status"] == "closed":
-            raise HTTPException(status.HTTP_409_CONFLICT, "This ticket is closed. Open a new one.")
         conn.execute("""INSERT INTO ticket_messages (ticket_id, author_type, author_id, body, is_internal)
                         VALUES (%s, %s, %s, %s, %s)""",
                      (ticket_id, "staff" if staff else "requester", user.id, body.body, body.internal))
@@ -289,9 +291,9 @@ def change_ticket(ticket_id: UUID, change: TicketChange, request: Request, backg
                 conn.execute("UPDATE tickets SET priority = %s WHERE id = %s", (change.priority, ticket_id))
             if change.status and not rerouted:
                 conn.execute("""UPDATE tickets SET status = %s,
-                                resolved_at = CASE WHEN %s IN ('resolved', 'closed') THEN coalesce(resolved_at, now()) END,
-                                closed_at = CASE WHEN %s = 'closed' THEN now() END WHERE id = %s""",
-                             (change.status, change.status, change.status, ticket_id))
+                                resolved_at = CASE WHEN %s = 'resolved' THEN coalesce(resolved_at, now()) END
+                                WHERE id = %s""",
+                             (change.status, change.status, ticket_id))
             if change.assign_to_email:
                 person = conn.execute("""SELECT id FROM users WHERE email = %s AND is_active AND department_id = %s
                                          AND role IN ('dept_rep', 'dept_head')""",
@@ -299,7 +301,9 @@ def change_ticket(ticket_id: UUID, change: TicketChange, request: Request, backg
                 if person is None:
                     raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
                                         "Assign only to a rep or head of the ticket's department.")
-                conn.execute("UPDATE tickets SET assigned_to = %s WHERE id = %s", (person["id"], ticket_id))
+                conn.execute("""UPDATE tickets SET assigned_to = %s,
+                                    status = CASE WHEN status = 'escalated' AND %s THEN 'in_progress' ELSE status END
+                                WHERE id = %s""", (person["id"], change.status is None, ticket_id))
             audit(conn, "ticket.changed", actor_id=user.id, actor_role=user.role, target_type="ticket",
                   target_id=ticket_id, ip=client_of(request).ip, details=change.model_dump(exclude_none=True))
     except errors.InsufficientPrivilege:

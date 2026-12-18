@@ -123,8 +123,9 @@ def test_only_the_admin_can_see_the_erp_connection(client, saved_connection):
 def test_the_list_offers_every_erp_with_its_own_settings(client, admin_h):
     providers = {p["code"]: p for p in client.get("/admin/erp/providers", headers=admin_h).json()}
     assert providers["none"]["status"] == providers["erpnext"]["status"] == "tested"
-    for code in ("odoo", "sap_s4hana", "sap_b1", "dynamics_bc", "autocount", "sql_account", "generic_rest", "file_import"):
+    for code in ("odoo", "sap_s4hana", "sap_b1", "dynamics_bc", "autocount", "sql_account", "generic_rest"):
         assert providers[code]["status"] == "built"
+    assert "file_import" not in providers
     assert {f["name"] for f in providers["sap_b1"]["fields"]} >= {"base_url", "company_db", "username", "password"}
     assert next(f for f in providers["sap_b1"]["fields"] if f["name"] == "password")["kind"] == "secret"
 

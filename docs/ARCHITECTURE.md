@@ -79,7 +79,7 @@ stateDiagram-v2
     waiting_on_requester --> in_progress: requester replies
     escalated --> resolved
     in_progress --> resolved
-    resolved --> closed
+    resolved --> [*]
 ```
 
 Deadlines come from `sla_policies` (first reply / resolve: critical 2 h / 8 h, high 4 h / 24 h, medium 8 h /

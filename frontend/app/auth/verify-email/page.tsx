@@ -25,7 +25,7 @@ function Verify() {
   return (
     <div className="card auth-card">
       {state === "done" ? (
-        <><h2>E-mail confirmed</h2><p>Your account is active.</p></>
+        <><h2>E-mail confirmed</h2><p>IT now reviews your account. You will get an e-mail as soon as it is approved, and then you can log in.</p></>
       ) : (
         <><h2>That did not work</h2><ErrorBox error={error} /></>
       )}

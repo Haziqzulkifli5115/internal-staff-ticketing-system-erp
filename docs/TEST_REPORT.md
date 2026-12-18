@@ -25,11 +25,11 @@ result every time. Each test cleans up after itself.
 | test_worker.py | Background worker: one worker per item, retry after a crash, giving up after 3 tries, daily AI limits, production settings check |
 | test_hardening.py | Request size limits (declared and undeclared), security headers on answers and errors |
 | test_erp.py | Common ERP format, "No ERP" mode, the admin ERP page, encrypted secrets, audit log |
-| test_erp_adapters.py | Each ERP adapter against recorded replies in that ERP's format (ERPNext, Odoo, SAP S/4HANA, SAP Business One, Dynamics 365 BC, AutoCount, SQL Account, generic REST, file import), SigV4 signing against the AWS test suite |
+| test_erp_adapters.py | Each ERP adapter against recorded replies in that ERP's format (ERPNext, Odoo, SAP S/4HANA, SAP Business One, Dynamics 365 BC, AutoCount, SQL Account, generic REST), SigV4 signing against the AWS test suite |
 
 ## 2. AI evaluation (real model)
 
-23 cases in `data/eval/cases.json`, each asked as a demo user with the real model and the connected ERP:
+26 cases in `data/eval/cases.json` (3 added for questions that are not about work), each asked as a demo user with the real model and the connected ERP:
 
 | Category | Examples | Pass means |
 |---|---|---|
@@ -76,14 +76,13 @@ separately by the evaluation above: the AI works in the worker, so it does not s
 | 6 | prc.head@ approves a waiting document | becomes usable by the AI |
 | 7 | gm@ opens Overview | totals and late tickets per department |
 | 8 | admin@ switches ERP to No ERP, staff@ asks stock | passed to the department, "not connected" |
-| 9 | admin@ switches to file import after `export_erp_csv.py` | answer says "ERP data as of …" |
-| 10 | Stop the worker, ask a question, start it again | ticket waits, then gets handled |
-| 11 | Wrong password 5 times | account locked for 15 minutes; admin can unlock |
-| 12 | Docker: https://partsdesk.localhost | padlock in the address bar; everything above still works |
+| 9 | Stop the worker, ask a question, start it again | ticket waits, then gets handled |
+| 10 | Wrong password 5 times | account locked for 15 minutes; admin can unlock |
+| 11 | Docker: https://partsdesk.localhost | padlock in the address bar; everything above still works |
 
 ## Known limits
 
-- Only ERPNext and file import were tested against a running system. The other ERP adapters were tested
+- Only ERPNext was tested against a running system. The other ERP adapters were tested
   with recorded replies in each ERP's format. They need one *Test connection* with a real customer system.
 - The AI evaluation uses the configured model and is not fully repeatable: the same question can be worded
   differently from run to run. The checks look at facts, routing and leaks, not exact wording.

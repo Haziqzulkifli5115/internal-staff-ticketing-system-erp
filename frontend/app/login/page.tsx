@@ -58,8 +58,8 @@ function LoginForm() {
       <button className="button primary full" disabled={busy}>{busy ? "Logging in..." : "Log in"}</button>
       <div className="auth-links">
         <Link href="/forgot-password">Forgot password?</Link>
-        <Link href="/register">Create an account</Link>
       </div>
+      <p className="hint">No account yet? Accounts are created by the IT department. Ask IT to add you.</p>
     </form>
   );
 }

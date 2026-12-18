@@ -1,7 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Shell from "@/components/Shell";
 import { ErrorBox, PriorityBadge, Spinner, StatusBadge } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -10,11 +11,118 @@ import { Department, Message, TicketDetail, formatTime, isOverdue, parseTime } f
 
 const AUTHOR: Record<string, string> = { ai: "PartsDesk AI", system: "PartsDesk" };
 
+const HANDLER_STATUS: Record<string, string> = {
+  new: "AI is working",
+  ai_answered: "Answered by AI",
+  escalated: "Waiting for the department",
+  in_progress: "In progress",
+  waiting_on_requester: "Waiting for the requester",
+  resolved: "Resolved",
+};
+
+function cleanSnippet(text: string, title?: string | null): string {
+  const lines = text.split("\n")
+    .map((line) => line.replace(/^\s{0,3}#{1,6}\s+/, "").replace(/^\s*[-*]\s+/, "").replace(/\*\*|__|`/g, "").trim())
+    .filter((line) => line.length > 0);
+  if (title && lines.length > 1 && lines[0].toLowerCase() === title.trim().toLowerCase()) lines.shift();
+  return lines.join(" ").replace(/\s+/g, " ").trim();
+}
+
+function SourceSnippet({ text, title }: { text: string; title?: string | null }) {
+  const [open, setOpen] = useState(false);
+  const clean = cleanSnippet(text, title);
+  const long = clean.length > 260;
+  return (
+    <div className="source-snippet">
+      {open || !long ? clean : `${clean.slice(0, 260).replace(/\s+\S*$/, "")}...`}
+      {long && (
+        <button className="link-button small" onClick={() => setOpen((o) => !o)}>{open ? "Show less" : "Show more"}</button>
+      )}
+    </div>
+  );
+}
+
+function MessageBody({ message }: { message: Message }) {
+  const refs = [...new Set(message.body.match(/\[[DE]\d+\]/g) ?? [])]
+    .sort((a, b) => (a[1] === b[1] ? Number(a.slice(2, -1)) - Number(b.slice(2, -1)) : a[1] === "D" ? -1 : 1));
+  const numbered = message.author_type === "ai" && refs.length > 0 && refs.length === message.sources.length
+    && message.sources.every((s) => s.used);
+  if (!numbered) return <div className="message-body">{message.body.replace(/ ?\[[DE]\d+\]/g, "")}</div>;
+  const parts = message.body.split(/(\[[DE]\d+\])/g);
+  return (
+    <div className="message-body">
+      {parts.map((part, i) => refs.includes(part)
+        ? <span key={i} className="balloon inline" title={`Source ${refs.indexOf(part) + 1}`}>{refs.indexOf(part) + 1}</span>
+        : part)}
+    </div>
+  );
+}
+
+function ThanksDialog({ onClose }: { onClose: () => void }) {
+  const closeRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    closeRef.current?.focus();
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    document.addEventListener("keydown", esc);
+    return () => document.removeEventListener("keydown", esc);
+  }, [onClose]);
+  return (
+    <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="modal thanks" role="dialog" aria-modal="true" aria-labelledby="thanks-title">
+        <h3 id="thanks-title">Glad that helped.</h3>
+        <p>Thank you for asking PartsDesk. Whenever you have another question about a part, an order or a policy, just ask.</p>
+        <div className="modal-actions">
+          <button ref={closeRef} className="button" onClick={onClose}>Close</button>
+          <Link className="button primary" href="/tickets/new">Ask another question</Link>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AssignDialog({ takeOver, current, moves, busy, onConfirm, onClose }: {
+  takeOver: boolean; current: string | null; moves: boolean; busy: boolean;
+  onConfirm: () => void; onClose: () => void;
+}) {
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    cancelRef.current?.focus();
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    document.addEventListener("keydown", esc);
+    return () => document.removeEventListener("keydown", esc);
+  }, [onClose]);
+  return (
+    <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="assign-title">
+        <h3 id="assign-title">{takeOver ? "Take over this ticket?" : "Handle this ticket?"}</h3>
+        <p>
+          {takeOver
+            ? <>{current} is handling this ticket now. If you take over, it becomes yours and {current} is no longer the handler.</>
+            : <>You will become the handler. Your colleagues will see that it is taken.</>}
+          {moves && <> The status changes to <strong>In progress</strong>, so the person who asked knows someone is on it.</>}
+        </p>
+        <div className="modal-actions">
+          <button ref={cancelRef} className="button" onClick={onClose} disabled={busy}>Cancel</button>
+          <button className="button primary" onClick={onConfirm} disabled={busy}>
+            {takeOver ? "Yes, take over" : "Yes, assign to me"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function Sources({ message }: { message: Message }) {
   if (message.sources.length === 0) return null;
+  const checkedOnly = message.sources.every((s) => !s.used);
+  const n = message.sources.length;
   return (
-    <div className="sources">
-      <div className="sources-title">Based on {message.sources.length} source{message.sources.length > 1 ? "s" : ""}</div>
+    <div className={checkedOnly ? "sources checked" : "sources"}>
+      <div className="sources-title">
+        {checkedOnly
+          ? `Checked by the AI before passing this on, not used in an answer (${n}). Only your department sees this list.`
+          : `Based on ${n} source${n > 1 ? "s" : ""}`}
+      </div>
       {message.sources.map((s, i) => (
         <div key={i} className="source">
           <span className="balloon" aria-hidden="true">{i + 1}</span>
@@ -23,7 +131,7 @@ function Sources({ message }: { message: Message }) {
               {s.kind === "document" ? s.document_title : <>ERP {s.erp_doctype} <span className="code">{s.erp_name}</span></>}
               <span className="muted"> {s.kind === "document" ? "document" : "live record"}</span>
             </div>
-            {s.snippet && <div className="source-snippet">{s.snippet}</div>}
+            {s.snippet && <SourceSnippet text={s.snippet} title={s.document_title} />}
           </div>
         </div>
       ))}
@@ -42,6 +150,9 @@ export default function TicketPage() {
   const [internal, setInternal] = useState(false);
   const [resolve, setResolve] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [thanks, setThanks] = useState(false);
+  const [handled, setHandled] = useState("");
+  const [confirmAssign, setConfirmAssign] = useState(false);
 
   const load = useCallback(() => api<TicketDetail>(`/tickets/${id}`).then(setTicket).catch(setError), [id]);
 
@@ -63,14 +174,16 @@ export default function TicketPage() {
     return () => clearTimeout(timer);
   }, [ticket?.status, load]);
 
-  async function act(fn: () => Promise<unknown>) {
+  async function act(fn: () => Promise<unknown>): Promise<boolean> {
     setBusy(true);
     setError(null);
     try {
       await fn();
       await load();
+      return true;
     } catch (err) {
       setError(err);
+      return false;
     } finally {
       setBusy(false);
     }
@@ -80,18 +193,21 @@ export default function TicketPage() {
     return <Shell title="Ticket">{error ? <ErrorBox error={error} /> : <Spinner />}</Shell>;
   }
 
-  const isRequester = user?.id === ticket.requester_id && !isDeptStaffFor(ticket);
+  const isRequester = user?.id === ticket.requester_id;
   function isDeptStaffFor(t: TicketDetail) {
     return isDeptStaff(user) && user?.department_code === t.department_code;
   }
-  const staff = isDeptStaffFor(ticket);
+  const staff = isDeptStaffFor(ticket) && !isRequester;
   const canAnswerBack = ["ai_answered", "waiting_on_requester", "resolved"].includes(ticket.status);
+  const declined = ticket.category === "not a work question";
 
   const sendReply = () => act(async () => {
     await api(`/tickets/${id}/messages`, { method: "POST", json: { body: reply, internal, resolve } });
     setReply(""); setInternal(false); setResolve(false);
   });
-  const change = (body: Record<string, string>) => act(() => api(`/tickets/${id}`, { method: "PATCH", json: body }));
+  const change = (body: Record<string, string>, done: string) =>
+    act(() => api(`/tickets/${id}`, { method: "PATCH", json: body })).then((ok) => { if (ok) setHandled(done); });
+  const mine = !!user && ticket.assigned_to === user.id;
 
   return (
     <Shell title={ticket.subject}>
@@ -141,17 +257,31 @@ export default function TicketPage() {
                 </button>
               )}
             </div>
-            <div className="message-body">{m.body}</div>
+            <MessageBody message={m} />
             <Sources message={m} />
           </div>
         ))}
       </div>
 
-      {isRequester && canAnswerBack && (
+      {isRequester && declined && ticket.status === "resolved" && (
+        <div className="solve-bar quiet">
+          <span>Is this about your work after all?</span>
+          <button className="button" disabled={busy}
+                  onClick={() => {
+                    const reason = window.prompt("How is this about your work? A person from the department will follow up.");
+                    if (reason && reason.trim().length >= 3) {
+                      act(() => api(`/tickets/${id}/escalate`, { method: "POST", json: { reason: reason.trim() } }));
+                    }
+                  }}>Ask a person</button>
+          <Link className="button primary" href="/tickets/new">Ask a work question</Link>
+        </div>
+      )}
+
+      {isRequester && canAnswerBack && !ticket.answer_accepted && !declined && (
         <div className="solve-bar">
           <span>Did this solve it?</span>
           <button className="button primary" disabled={busy}
-                  onClick={() => act(() => api(`/tickets/${id}/accept`, { method: "POST" }))}>Yes, thanks</button>
+                  onClick={() => act(() => api(`/tickets/${id}/accept`, { method: "POST" })).then((ok) => ok && setThanks(true))}>Yes, thanks</button>
           <button className="button" disabled={busy}
                   onClick={() => {
                     const reason = window.prompt("What is missing? A person from the department will follow up.");
@@ -162,7 +292,8 @@ export default function TicketPage() {
         </div>
       )}
 
-      {(isRequester || staff) && ticket.status !== "closed" && ticket.status !== "new" && (
+      {((isRequester && ["escalated", "in_progress", "waiting_on_requester"].includes(ticket.status))
+        || (staff && ticket.status !== "new")) && (
         <div className="card form">
           <label>{staff ? "Reply to the requester" : "Add a message"}
             <textarea rows={4} maxLength={10000} value={reply} onChange={(e) => setReply(e.target.value)} />
@@ -182,17 +313,37 @@ export default function TicketPage() {
       {staff && (
         <div className="card form">
           <h3>Handle this ticket</h3>
+          <p className="hint">Changes are saved as soon as you choose them.</p>
+          {handled && <div className="alert alert-ok" role="status">{handled}</div>}
+          <div className="handler">
+            {mine ? (
+              <span><strong>You are handling this ticket.</strong> Colleagues in {ticket.department_name} can see that it is taken.</span>
+            ) : (
+              <>
+                <span>{ticket.assigned_to_name ? <>Handled by <strong>{ticket.assigned_to_name}</strong>.</> : "Nobody is handling this ticket yet."}</span>
+                <button className="button primary" disabled={busy}
+                        onClick={() => setConfirmAssign(true)}>
+                  {ticket.assigned_to_name ? "Take over" : "Assign to me"}
+                </button>
+              </>
+            )}
+          </div>
           <div className="row">
             <label>Priority
-              <select value={ticket.priority ?? ""} disabled={busy} onChange={(e) => change({ priority: e.target.value })}>
-                {["low", "medium", "high", "critical"].map((p) => <option key={p} value={p}>{p}</option>)}
+              <select value={ticket.priority ?? ""} disabled={busy}
+                      onChange={(e) => change({ priority: e.target.value }, `Priority changed to ${e.target.value}.`)}>
+                {["low", "medium", "high", "critical"].map((p) => <option key={p} value={p}>{p[0].toUpperCase() + p.slice(1)}</option>)}
               </select>
+              <span className="hint">How urgent it is. Critical: safety or a stopped line.</span>
             </label>
             <label>Status
-              <select value={ticket.status} disabled={busy} onChange={(e) => change({ status: e.target.value })}>
-                <option value={ticket.status} disabled>{ticket.status}</option>
-                {["in_progress", "waiting_on_requester", "resolved", "closed"].map((s) => <option key={s} value={s}>{s}</option>)}
+              <select value={ticket.status} disabled={busy}
+                      onChange={(e) => change({ status: e.target.value }, `Status changed to ${HANDLER_STATUS[e.target.value].toLowerCase()}.`)}>
+                <option value={ticket.status} disabled>{HANDLER_STATUS[ticket.status] ?? ticket.status}</option>
+                {["in_progress", "waiting_on_requester", "resolved"].filter((st) => st !== ticket.status)
+                  .map((st) => <option key={st} value={st}>{HANDLER_STATUS[st]}</option>)}
               </select>
+              <span className="hint">Resolved is the last step: the ticket is done.</span>
             </label>
             <label>Send to another department
               <select value="" disabled={busy} onChange={(e) => {
@@ -208,11 +359,21 @@ export default function TicketPage() {
                 {departments.filter((d) => d.code !== ticket.department_code)
                   .map((d) => <option key={d.code} value={d.code}>{d.name}</option>)}
               </select>
+              <span className="hint">If it landed in the wrong place. They are notified.</span>
             </label>
           </div>
-          <button className="button" disabled={busy}
-                  onClick={() => user && change({ assign_to_email: user.email })}>Assign to me</button>
         </div>
+      )}
+      {thanks && <ThanksDialog onClose={() => setThanks(false)} />}
+      {confirmAssign && staff && (
+        <AssignDialog takeOver={!!ticket.assigned_to_name} current={ticket.assigned_to_name}
+                      moves={ticket.status === "escalated"} busy={busy}
+                      onClose={() => setConfirmAssign(false)}
+                      onConfirm={() => {
+                        if (!user) return;
+                        change({ assign_to_email: user.email }, "You are now handling this ticket.")
+                          .finally(() => setConfirmAssign(false));
+                      }} />
       )}
     </Shell>
   );

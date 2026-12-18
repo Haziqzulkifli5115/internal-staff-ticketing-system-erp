@@ -27,6 +27,7 @@ class AdminUserOut(BaseModel):
     is_active: bool
     email_verified: bool
     locked: bool
+    approved: bool
     last_login_at: str | None
 
 
@@ -52,7 +53,8 @@ class UserChange(BaseModel):
 LIST_SQL = """
     SELECT u.id, u.email::text AS email, u.full_name, u.role::text AS role, d.code AS department_code,
            u.is_active, u.email_verified_at IS NOT NULL AS email_verified,
-           coalesce(u.locked_until > now(), false) AS locked, u.last_login_at::text AS last_login_at
+           coalesce(u.locked_until > now(), false) AS locked, u.approved_at IS NOT NULL AS approved,
+           u.last_login_at::text AS last_login_at
     FROM users u JOIN departments d ON d.id = u.department_id"""
 
 

@@ -9,14 +9,29 @@ http://localhost:3000).
 
 ## Everyone
 
-**Create an account.** *Create an account* on the login page, with your company e-mail (@tekmotif.test),
-your name, department and a password of at least 12 characters. Confirm the e-mail you receive. Private
-and throwaway e-mail addresses are refused.
+**Getting an account.** There is no sign-up page: the IT department creates every account. You get an
+e-mail with a link to choose your own password (it works once, for 3 days).
 
-**Forgot your password.** *Forgot password* on the login page sends a link that works once, for one hour.
+**Forgot your password.** *Forgot password* on the login page sends your request to IT; once approved, you get a
+link that works once, for one hour.
 After 5 wrong passwords the account locks for 15 minutes.
 
 **Stay safe.** Log out on shared computers. PartsDesk never asks for your password in an e-mail or a ticket.
+
+## Accounts and password resets (IT)
+
+For security, nobody can create an account or reset a password on their own.
+
+**Adding a person (IT reps, IT heads, system admin).** Open **Accounts**, fill in the name, company e-mail,
+department and role, and choose *Add and send invitation*. Check the person against the staff list first. The
+person gets an e-mail to choose their own password; IT never sees or sets it. Only the system admin can add
+another system admin. If the invitation expires, the person uses *Forgot password*.
+
+**Password resets.** When someone uses *Forgot password*, they get an e-mail saying the request is with IT. The
+request appears under **Accounts**, *Password reset requests*. Approve it only if you can confirm the person
+asked for it; PartsDesk then e-mails them a reset link (once, for 1 hour). Declining needs a short reason, which
+the person receives, and their password stays the same. Nobody can approve their own request, and every
+decision is kept in the audit log.
 
 ## Staff and engineers: asking questions
 
@@ -44,7 +59,7 @@ quality issue) always go straight to people.
 | With department | A person from that department will reply |
 | In progress | Someone is working on it |
 | Waiting for you | They asked you something: reply in the ticket |
-| Resolved / Closed | Done |
+| Resolved | Done |
 
 ## Department reps and heads: answering tickets
 

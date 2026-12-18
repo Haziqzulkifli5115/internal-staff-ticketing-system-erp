@@ -26,8 +26,5 @@ uploads/
 .DS_Store
 Thumbs.db
 
-# CSV exports for the file import ERP connection (scripts/export_erp_csv.py)
-data/erp_import/
-
 # Database backups (deploy/backup.ps1)
 backups/

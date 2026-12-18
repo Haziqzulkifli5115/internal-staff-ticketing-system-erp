@@ -64,3 +64,9 @@ against a strict pattern before any ERP call. Results are cached in Redis for 5 
 
 `python scripts/try_agent.py` asks realistic questions as different demo users and prints each decision:
 department, priority, answer or escalation, confidence, number of sources, and time taken.
+
+## Relevance cutoff and checked sources
+
+Search drops a document passage when its meaning is too far from the question (cosine distance above 0.75 with the OpenAI embedding model), unless it contains the exact words of the question, such as a part number. Without this, the closest passages always came back even when none was relevant. The value can be changed with `SEARCH_MAX_DISTANCE` in `.env`; the AI evaluation (`python scripts\eval_agent.py`) shows whether answers still find their sources after a change.
+
+When the AI answers, only the sources it used are saved, and everyone who can see the ticket sees them as "Based on ...". When the AI passes a question to a department, everything it checked is saved with `used = false` (migration 012). Only that department and management see this list, labelled as checked but not used in an answer; the person who asked does not.

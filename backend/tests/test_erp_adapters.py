@@ -1,6 +1,4 @@
 import json
-import os
-import time
 from datetime import UTC, datetime
 
 import httpx
@@ -11,7 +9,6 @@ from app.erp import registry, tools
 from app.erp.autocount import AutoCountAdapter
 from app.erp.base import ERPUnavailable, NotSupported
 from app.erp.dynamics_bc import DynamicsBCAdapter
-from app.erp.file_import import FileImportAdapter
 from app.erp.generic_rest import GenericRestAdapter, dig
 from app.erp.odoo import OdooAdapter
 from app.erp.sap_b1 import SapB1Adapter
@@ -323,32 +320,6 @@ def test_generic_rest_follows_the_mapping():
 def test_generic_rest_paths_must_stay_on_the_api(path):
     with pytest.raises(ValueError):
         GenericRestAdapter(Recorded(lambda *a: None), {"item": {"path": path, "fields": {}}})
-
-
-def write_csv(folder, name, header, rows):
-    (folder / name).write_text("\n".join([header] + rows) + "\n", encoding="utf-8")
-
-
-def test_file_import_reads_csv_files_and_says_how_old_they_are(tmp_path, monkeypatch):
-    write_csv(tmp_path, "items.csv", "code,name,uom", ["FG-1,Bracket,pc"])
-    write_csv(tmp_path, "stock.csv", "item_code,warehouse,on_hand,reserved,on_order", ["FG-1,Main,40,5,100"])
-    write_csv(tmp_path, "purchase_orders.csv", "number,supplier,ordered_on,due_on,status,item_code,qty,rate,received_qty",
-              ["PO-9,Lembah,2026-12-01,2026-12-20,open,FG-1,100,4.2,25"])
-    erp = FileImportAdapter(tmp_path)
-    assert erp.capabilities == {"stock", "purchase_orders"} and erp.as_of
-    assert erp.stock("FG-1")[0].on_hand == 40
-    assert erp.purchase_order("PO-9").received_pct == 25
-    monkeypatch.setattr(tools, "get_erp", lambda: erp)
-    facts = tools.run_lookups([ErpLookup(tool="stock", item_code="FG-1", document_no=None)], "staff", "PRD").facts
-    assert "ERP data as of" in facts[0].text
-
-
-def test_file_import_treats_old_files_as_unavailable(tmp_path):
-    write_csv(tmp_path, "items.csv", "code,name,uom", ["FG-1,Bracket,pc"])
-    old = time.time() - 3 * 86400
-    os.utime(tmp_path / "items.csv", (old, old))
-    with pytest.raises(ERPUnavailable):
-        FileImportAdapter(tmp_path, max_age_hours=24).item("FG-1")
 
 
 def test_every_erp_in_the_list_can_be_built_from_its_settings(tmp_path, monkeypatch):

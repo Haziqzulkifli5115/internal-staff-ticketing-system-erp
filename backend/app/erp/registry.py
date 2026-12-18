@@ -90,12 +90,6 @@ PROVIDERS = [
                 _f("auth_header", "Login header name", required=False, default="Authorization"),
                 _f("auth_value", "Login header value", "secret", required=False, placeholder="Bearer abc123…"),
                 _f("mapping", "Mapping (JSON)", "textarea")]},
-    {"code": "file_import", "label": "ERP without an API (file import)", "status": "built",
-     "module": "app.erp.file_import",
-     "note": "The ERP exports CSV files on a schedule into the import folder on the PartsDesk server "
-             "(ERP_IMPORT_DIR, default data/erp_import). Answers say how old the data is.",
-     "fields": [_f("max_age_hours", "Treat data older than this as unavailable (hours)", "number",
-                   required=False, default="24")]},
 ]
 BY_CODE = {p["code"]: p for p in PROVIDERS}
 TEXT_LIMITS = {"text": 300, "url": 300, "secret": 2000, "textarea": 20000, "number": 10, "checkbox": 5}

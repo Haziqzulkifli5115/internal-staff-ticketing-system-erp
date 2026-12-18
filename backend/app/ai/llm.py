@@ -17,6 +17,10 @@ class ErpLookup(BaseModel):
 
 
 class Triage(BaseModel):
+    work_related: bool = Field(default=True, description=(
+        "False only when the question has nothing to do with work at the company: jokes, chit-chat, games, "
+        "personal favours, general knowledge or homework. True for anything about parts, orders, production, "
+        "suppliers, customers, policies, HR, IT or how the company works, and true whenever you are unsure."))
     department_code: str = Field(description="Code of the department that should own the question")
     priority: Literal["low", "medium", "high", "critical"]
     category: str = Field(description="Two or three words, e.g. 'supplier delivery', 'leave policy'")
@@ -77,6 +81,7 @@ class FakeLLM:
         low = text.lower()
         if "explode" in low:
             raise TimeoutError("fake model timeout")
+        off_topic = bool(re.search(r"\bjoke|riddle|poem|song lyrics|football score|recipe|horoscope", low))
         dept = next((code for code, pattern in self.ROUTES if re.search(pattern, low)), "IT")
         if re.search(r"line (is )?(stopped|down)|safety|injur|fire|urgent today", low):
             priority = "critical"
@@ -96,7 +101,7 @@ class FakeLLM:
                 lookups.append(ErpLookup(tool="purchase_orders", item_code=code, document_no=None))
         for number in self.PO.findall(text):
             lookups.append(ErpLookup(tool="purchase_orders", item_code=None, document_no=number))
-        return Triage(department_code=dept, priority=priority, category="general question",
+        return Triage(work_related=not off_topic, department_code=dept, priority=priority, category="general question",
                       summary=f"Employee asks: {subject}", erp_lookups=lookups, reasoning="keyword rules")
 
     def draft(self, subject: str, question: str, sources: str, access_note: str) -> Draft:

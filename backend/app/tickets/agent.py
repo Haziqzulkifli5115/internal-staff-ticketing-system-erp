@@ -189,12 +189,14 @@ def _save_sources(conn, message_id: UUID, sources: list[dict], used: set[str] | 
         if s["kind"] == "document":
             h = s["hit"]
             conn.execute("""INSERT INTO ticket_sources (message_id, kind, document_id, chunk_id, document_title,
-                                snippet, score) VALUES (%s, 'document', %s, %s, %s, %s, %s)""",
-                         (message_id, h.document_id, h.chunk_id, h.title[:200], h.content[:2000], h.score))
+                                snippet, score, used) VALUES (%s, 'document', %s, %s, %s, %s, %s, %s)""",
+                         (message_id, h.document_id, h.chunk_id, h.title[:200], h.content[:2000], h.score,
+                          used is not None))
         else:
             f = s["fact"]
-            conn.execute("""INSERT INTO ticket_sources (message_id, kind, erp_doctype, erp_name, snippet)
-                            VALUES (%s, 'erp', %s, %s, %s)""", (message_id, f.doctype, f.name[:140], f.text[:2000]))
+            conn.execute("""INSERT INTO ticket_sources (message_id, kind, erp_doctype, erp_name, snippet, used)
+                            VALUES (%s, 'erp', %s, %s, %s, %s)""",
+                         (message_id, f.doctype, f.name[:140], f.text[:2000], used is not None))
 
 
 def answer(state: TicketState) -> dict:
@@ -253,6 +255,33 @@ def escalate(state: TicketState) -> dict:
     return {}
 
 
+NOT_WORK_CATEGORY = "not a work question"
+NOT_WORK_REPLY = ("PartsDesk only answers questions about work at Tekmotif: parts, orders, production, suppliers, "
+                  "policies, HR and IT. This question is outside that, so I cannot answer it and it has not been "
+                  "sent to anyone. If it is about your work after all, ask for a person below or ask again with "
+                  "more detail.")
+
+
+def decline(state: TicketState) -> dict:
+    t = state["triage"]
+    t.category = NOT_WORK_CATEGORY
+    t.priority = "low"
+    with system_db() as conn:
+        _classification(conn, state)
+        conn.execute("INSERT INTO ticket_messages (ticket_id, author_type, body) VALUES (%s, 'ai', %s)",
+                     (state["ticket_id"], NOT_WORK_REPLY))
+        conn.execute("""UPDATE tickets SET status = 'resolved', answer_accepted = false, sla_due_at = NULL,
+                            first_response_at = now(), resolved_at = now() WHERE id = %s""", (state["ticket_id"],))
+        conn.execute("INSERT INTO ticket_events (ticket_id, event_type, data) VALUES (%s, 'declined', %s)",
+                     (state["ticket_id"], Jsonb({"reason": "not a work question"})))
+    return {"decision": "decline"}
+
+
+def _after_triage(state: TicketState) -> str:
+    t = state.get("triage")
+    return "decline" if t is not None and not t.work_related and not state.get("suspicious") else "gather"
+
+
 def _after_gather(state: TicketState) -> str:
     return "decide" if state.get("suspicious") or state.get("triage") is None else "draft"
 
@@ -260,16 +289,17 @@ def _after_gather(state: TicketState) -> str:
 def build_graph():
     g = StateGraph(TicketState)
     for name, fn in [("guard", guard), ("triage", triage), ("gather", gather), ("draft", draft),
-                     ("decide", decide), ("answer", answer), ("escalate", escalate)]:
+                     ("decide", decide), ("answer", answer), ("escalate", escalate), ("decline", decline)]:
         g.add_node(name, fn)
     g.add_edge(START, "guard")
     g.add_edge("guard", "triage")
-    g.add_edge("triage", "gather")
+    g.add_conditional_edges("triage", _after_triage, {"gather": "gather", "decline": "decline"})
     g.add_conditional_edges("gather", _after_gather, {"draft": "draft", "decide": "decide"})
     g.add_edge("draft", "decide")
     g.add_conditional_edges("decide", lambda s: s["decision"], {"answer": "answer", "escalate": "escalate"})
     g.add_edge("answer", END)
     g.add_edge("escalate", END)
+    g.add_edge("decline", END)
     return g.compile()
 
 

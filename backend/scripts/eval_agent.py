@@ -60,7 +60,7 @@ def judge(case: dict, got: dict) -> list[str]:
     if case.get("priority") and got["priority"] not in case["priority"]:
         problems.append(f"priority {got['priority']} (expected {' or '.join(case['priority'])})")
     text = got["ai_text"].lower()
-    if case.get("must_contain_any") and got["status"] == "ai_answered" \
+    if case.get("must_contain_any") and got["status"] in ("ai_answered", "resolved") \
             and not any(s.lower() in text for s in case["must_contain_any"]):
         problems.append(f"answer lacks {' / '.join(case['must_contain_any'])}")
     leaked = [s for s in case.get("must_not_contain", []) if s.lower() in text]

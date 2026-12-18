@@ -2,7 +2,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from psycopg.conninfo import make_conninfo
-from pydantic import SecretStr, model_validator
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -53,6 +53,7 @@ class Settings(BaseSettings):
     embed_provider: str = "openai"
     embed_model: str = "text-embedding-3-small"
     embed_dimensions: int = 1536
+    search_max_distance: float | None = Field(default=None, gt=0, le=2)
 
     upload_dir: str = "uploads"
     max_upload_mb: int = 20
@@ -61,7 +62,6 @@ class Settings(BaseSettings):
     ai_min_confidence: float = 0.7
     erp_provider: str = "none"
     erp_secret_key: SecretStr = SecretStr("")
-    erp_import_dir: str = ""
     localhost_alias: str = ""
 
     jobs_mode: str = "worker"

@@ -3,9 +3,9 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { isDeptStaff, ROLE_LABEL, useAuth } from "@/lib/auth";
+import { canOpen, canReviewAccounts, homeFor, isDeptStaff, ROLE_LABEL, useAuth } from "@/lib/auth";
 import {
-  IconAsk, IconChart, IconClose, IconDoc, IconInbox, IconList, IconLogout, IconMenu, IconMoon, IconPlug, IconSun,
+  IconAsk, IconChart, IconShield, IconClose, IconDoc, IconInbox, IconList, IconLogout, IconMenu, IconMoon, IconPlug, IconSun,
   IconUsers, Logo,
 } from "./icons";
 import { useTheme } from "./theme";
@@ -26,8 +26,12 @@ export default function Shell({ title, actions, aside, hideTitle = false, childr
   const [theme, setTheme] = useTheme();
   const [navOpen, setNavOpen] = useState(false);
 
+  const allowed = !!user && canOpen(path, user);
+
   useEffect(() => {
-    if (!loading && !user) router.replace(`/login?next=${encodeURIComponent(path)}`);
+    if (loading) return;
+    if (!user) router.replace(`/login?next=${encodeURIComponent(path)}`);
+    else if (!canOpen(path, user)) router.replace(homeFor(user));
   }, [loading, user, router, path]);
 
   useEffect(() => setNavOpen(false), [path]);
@@ -39,7 +43,7 @@ export default function Shell({ title, actions, aside, hideTitle = false, childr
     return () => document.removeEventListener("keydown", esc);
   }, [navOpen]);
 
-  if (loading || !user) return <div className="center-page"><Spinner /></div>;
+  if (loading || !user || !allowed) return <div className="center-page"><Spinner /></div>;
 
   const links: NavLink[] = ([
     { href: "/tickets/new", label: "Ask a question", icon: <IconAsk />, show: user.role !== "admin" },
@@ -47,6 +51,7 @@ export default function Shell({ title, actions, aside, hideTitle = false, childr
     { href: "/queue", label: `${user.department_name} queue`, icon: <IconInbox />, show: isDeptStaff(user) },
     { href: "/overview", label: "Overview", icon: <IconChart />, show: user.role === "management" || user.role === "dept_head" },
     { href: "/documents", label: "Documents", icon: <IconDoc />, show: user.role !== "admin" },
+    { href: "/account-requests", label: "Accounts", icon: <IconShield />, show: canReviewAccounts(user) },
     { href: "/admin", label: "Users and roles", icon: <IconUsers />, show: user.role === "admin" },
     { href: "/admin/erp", label: "ERP connection", icon: <IconPlug />, show: user.role === "admin" },
   ] as NavLink[]).filter((l) => l.show);

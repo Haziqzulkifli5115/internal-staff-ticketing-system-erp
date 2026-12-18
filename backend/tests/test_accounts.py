@@ -24,6 +24,7 @@ def owner():
 def clean_up():
     with owner() as conn:
         conn.execute("DELETE FROM email_outbox WHERE to_address LIKE %s", (TEST_EMAIL_PATTERN,))
+        conn.execute("DELETE FROM email_outbox WHERE kind = 'account_review' AND body_text LIKE %s", ("%pdtest-%",))
         conn.execute("DELETE FROM users WHERE email LIKE %s", (TEST_EMAIL_PATTERN,))
 
 
@@ -57,9 +58,33 @@ def auth(token: str) -> dict:
     return {"Authorization": f"Bearer {token}"}
 
 
-def register(client, email, password=GOOD_PASSWORD, name="Aisyah Rahman", dept="ENG"):
-    return client.post("/auth/register", json={"email": email, "full_name": name, "password": password,
-                                               "department_code": dept})
+def it_reviewer(client):
+    return auth(login(client, make_user("dept_rep", "IT")).json()["access_token"])
+
+
+def pending_request(client, reviewer, email, kind):
+    rows = client.get("/account-requests", headers=reviewer).json()
+    return next(r for r in rows if r["email"] == email and r["kind"] == kind)
+
+
+def emails_to(email: str, kind: str) -> int:
+    with owner() as conn:
+        return conn.execute("SELECT count(*) AS n FROM email_outbox WHERE to_address = %s AND kind = %s",
+                            (email, kind)).fetchone()["n"]
+
+
+def add_person(client, reviewer, email, name="Aisyah Rahman", dept="ENG", role="staff"):
+    return client.post("/people", headers=reviewer,
+                       json={"email": email, "full_name": name, "department_code": dept, "role": role})
+
+
+def invite_token(email: str) -> str:
+    with owner() as conn:
+        row = conn.execute("""SELECT body_text FROM email_outbox WHERE to_address = %s AND kind = 'account_review'
+                              AND subject = 'Your PartsDesk account is ready' ORDER BY created_at DESC LIMIT 1""",
+                           (email,)).fetchone()
+    assert row, f"no invitation for {email}"
+    return re.search(r"token=([A-Za-z0-9_-]+)", row["body_text"]).group(1)
 
 
 @pytest.fixture(scope="module")
@@ -77,50 +102,58 @@ def fresh_rate_limits():
         r.delete(key)
 
 
-def test_full_signup_flow(client):
+def test_self_signup_is_gone(client):
+    resp = client.post("/auth/register", json={"email": new_email(), "full_name": "Someone", "password": GOOD_PASSWORD,
+                                               "department_code": "ENG"})
+    assert resp.status_code in (404, 405)
+
+
+def test_it_adds_a_person_who_chooses_their_own_password(client):
     email = new_email()
-    assert register(client, email).status_code == 202
-    assert login(client, email).status_code == 403
-    token = token_from_last_email(email, "verify_email")
-    assert client.post("/auth/verify-email", json={"token": token}).status_code == 200
+    resp = add_person(client, it_reviewer(client), email, dept="PRD", role="dept_rep")
+    assert resp.status_code == 201 and resp.json()["role"] == "dept_rep"
+    assert login(client, email).status_code == 401
+    token = invite_token(email)
+    assert client.post("/auth/reset-password", json={"token": token, "new_password": GOOD_PASSWORD}).status_code == 200
+    assert emails_to(email, "reset_password") == 0
     resp = login(client, email)
     assert resp.status_code == 200
     me = client.get("/auth/me", headers=auth(resp.json()["access_token"])).json()
-    assert me["email"] == email and me["role"] == "staff" and me["department_code"] == "ENG"
+    assert me["email"] == email and me["role"] == "dept_rep" and me["department_code"] == "PRD"
 
 
-def test_new_accounts_are_always_staff(client):
-    resp = client.post("/auth/register", json={"email": new_email(), "full_name": "Sneaky", "role": "admin",
-                                               "password": GOOD_PASSWORD, "department_code": "ENG"})
-    assert resp.status_code == 422
-
-
-def test_verification_link_works_once(client):
+def test_invite_link_works_once(client):
     email = new_email()
-    register(client, email)
-    token = token_from_last_email(email, "verify_email")
-    assert client.post("/auth/verify-email", json={"token": token}).status_code == 200
-    assert client.post("/auth/verify-email", json={"token": token}).status_code == 400
+    add_person(client, it_reviewer(client), email)
+    token = invite_token(email)
+    assert client.post("/auth/reset-password", json={"token": token, "new_password": GOOD_PASSWORD}).status_code == 200
+    assert client.post("/auth/reset-password",
+                       json={"token": token, "new_password": "Another-Good-Pass-77"}).status_code == 400
 
 
-def test_expired_verification_link_refused(client):
+def test_expired_invite_link_refused(client):
     email = new_email()
-    register(client, email)
-    token = token_from_last_email(email, "verify_email")
+    add_person(client, it_reviewer(client), email)
+    token = invite_token(email)
     with owner() as conn:
         conn.execute("""UPDATE auth_tokens SET expires_at = now() - interval '1 minute'
                         WHERE user_id = (SELECT id FROM users WHERE email = %s)""", (email,))
-    assert client.post("/auth/verify-email", json={"token": token}).status_code == 400
+    assert client.post("/auth/reset-password", json={"token": token, "new_password": GOOD_PASSWORD}).status_code == 400
 
 
-def test_signup_with_existing_email_reveals_nothing(client):
+def test_only_it_and_admin_add_people_and_only_admin_adds_admins(client):
+    staff = auth(login(client, make_user("staff", "IT")).json()["access_token"])
+    assert add_person(client, staff, new_email()).status_code == 403
+    rep_prd = auth(login(client, make_user("dept_rep", "PRD")).json()["access_token"])
+    assert add_person(client, rep_prd, new_email()).status_code == 403
+    assert add_person(client, it_reviewer(client), new_email(), role="admin").status_code == 403
+    admin = auth(login(client, make_user("admin", "IT")).json()["access_token"])
+    assert add_person(client, admin, new_email(), role="admin").status_code == 201
+
+
+def test_adding_an_existing_email_is_refused(client):
     email = make_user()
-    resp = register(client, email)
-    assert resp.status_code == 202 and resp.json()["message"] == "If this e-mail can be used, a message is on its way. Check your inbox."
-    with owner() as conn:
-        body = conn.execute("SELECT body_text FROM email_outbox WHERE to_address = %s ORDER BY created_at DESC",
-                            (email,)).fetchone()["body_text"]
-    assert "already have one" in body and "token=" not in body
+    assert add_person(client, it_reviewer(client), email).status_code == 409
 
 
 @pytest.mark.parametrize("address", [
@@ -131,8 +164,8 @@ def test_signup_with_existing_email_reveals_nothing(client):
     "a" * 250 + "@tekmotif.test",
     "x@tekmotif.test.evil.com",
 ])
-def test_signup_refuses_bad_emails(client, address):
-    assert register(client, address).status_code == 422
+def test_adding_people_refuses_bad_emails(client, address):
+    assert add_person(client, it_reviewer(client), address).status_code == 422
 
 
 def test_disposable_domains_refused_even_when_any_domain_is_allowed():
@@ -149,7 +182,9 @@ def test_disposable_domains_refused_even_when_any_domain_is_allowed():
     (" Leading-space-pass1", "space"),
 ])
 def test_weak_passwords_refused(client, password, reason):
-    resp = register(client, new_email(), password=password)
+    email = new_email()
+    add_person(client, it_reviewer(client), email, name="Aisyah Rahman")
+    resp = client.post("/auth/reset-password", json={"token": invite_token(email), "new_password": password})
     assert resp.status_code == 422 and reason in resp.json()["detail"]
 
 
@@ -257,6 +292,10 @@ def test_password_reset_flow(client):
     email = make_user()
     old_session = login(client, email).json()["access_token"]
     assert client.post("/auth/forgot-password", json={"email": email}).status_code == 202
+    assert emails_to(email, "reset_password") == 0
+    reviewer = it_reviewer(client)
+    request = pending_request(client, reviewer, email, "password_reset")
+    assert client.post(f"/account-requests/{request['id']}/approve", headers=reviewer).status_code == 200
     token = token_from_last_email(email, "reset_password")
     new_password = "Gearbox-Housing-Cover-410"
     assert client.post("/auth/reset-password", json={"token": token, "new_password": new_password}).status_code == 200
@@ -346,3 +385,33 @@ def test_admin_cannot_deactivate_themselves(client):
     me = client.get("/auth/me", headers=token).json()
     resp = client.post(f"/admin/users/{me['id']}/deactivate", json={"password": GOOD_PASSWORD}, headers=token)
     assert resp.status_code == 400
+
+
+def test_only_it_reps_heads_and_admin_review_accounts(client):
+    for role, dept in (("staff", "IT"), ("dept_rep", "PRD"), ("dept_head", "FIN"), ("management", "MGT")):
+        headers = auth(login(client, make_user(role, dept)).json()["access_token"])
+        assert client.get("/account-requests", headers=headers).status_code == 403
+    for role, dept in (("dept_rep", "IT"), ("dept_head", "IT"), ("admin", "IT")):
+        headers = auth(login(client, make_user(role, dept)).json()["access_token"])
+        assert client.get("/account-requests", headers=headers).status_code == 200
+
+
+def test_declined_reset_keeps_the_old_password(client):
+    email = make_user()
+    client.post("/auth/forgot-password", json={"email": email})
+    client.post("/auth/forgot-password", json={"email": email})
+    reviewer = it_reviewer(client)
+    rows = [r for r in client.get("/account-requests", headers=reviewer).json() if r["email"] == email]
+    assert len(rows) == 1
+    client.post(f"/account-requests/{rows[0]['id']}/reject", headers=reviewer, json={"reason": "Not requested by the owner"})
+    assert emails_to(email, "reset_password") == 0
+    assert login(client, email).status_code == 200
+
+
+def test_reviewers_cannot_approve_their_own_request(client):
+    email = make_user("dept_rep", "IT")
+    me = auth(login(client, email).json()["access_token"])
+    client.post("/auth/forgot-password", json={"email": email})
+    request = pending_request(client, me, email, "password_reset")
+    assert client.post(f"/account-requests/{request['id']}/approve", headers=me).status_code == 403
+

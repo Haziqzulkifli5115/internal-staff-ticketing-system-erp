@@ -14,7 +14,7 @@ from app.auth.deps import CurrentUser, client_of, current_user, require_role
 from app.config import get_settings
 from app.db import user_db
 from app.documents import service
-from app.documents.extract import FileRejected, detect_kind
+from app.documents.extract import FileRejected, _clean, _docx_text, detect_kind
 from app import jobs
 from app.mailer import queue_email
 from app.security.rate_limit import enforce
@@ -222,6 +222,39 @@ def _decide(doc_id: UUID, user: CurrentUser, request: Request, new_status: str, 
             return _one(conn, doc_id)
     except errors.InsufficientPrivilege:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Only the head of this document's department can do this.")
+
+
+PREVIEW_CHARS = 300_000
+
+
+class PreviewOut(BaseModel):
+    kind: Literal["pdf", "docx", "txt", "md", "other"]
+    text: str | None
+    truncated: bool
+
+
+@router.get("/documents/{doc_id}/preview", response_model=PreviewOut, summary="Readable text of a document, for previewing")
+def preview(doc_id: UUID, request: Request, user: CurrentUser = Depends(current_user)):
+    with user_db(user.id) as conn:
+        doc = _one(conn, doc_id)
+        if doc["sensitivity"] in ("confidential", "restricted"):
+            audit(conn, "document.previewed", actor_id=user.id, actor_role=user.role, target_type="document",
+                  target_id=doc_id, ip=client_of(request).ip, details={"sensitivity": doc["sensitivity"]})
+    path = service.stored_file(doc_id)
+    if not path.exists():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "The file is missing on the server.")
+    kind = (doc["file_name"] or "").rsplit(".", 1)[-1].lower()
+    if kind == "pdf":
+        return {"kind": "pdf", "text": None, "truncated": False}
+    if kind not in ("docx", "txt", "md"):
+        return {"kind": "other", "text": None, "truncated": False}
+    data = path.read_bytes()
+    try:
+        text = _docx_text(data) if kind == "docx" else data.decode("utf-8", errors="replace")
+    except FileRejected as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from None
+    text = _clean(text)
+    return {"kind": kind, "text": text[:PREVIEW_CHARS], "truncated": len(text) > PREVIEW_CHARS}
 
 
 @router.post("/documents/{doc_id}/approve", response_model=DocumentOut,

@@ -8,7 +8,9 @@ import { api } from "@/lib/api";
 import AuthFrame from "@/components/AuthFrame";
 
 function ResetForm() {
-  const token = useSearchParams().get("token") ?? "";
+  const params = useSearchParams();
+  const token = params.get("token") ?? "";
+  const welcome = params.get("welcome") === "1";
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [done, setDone] = useState(false);
@@ -31,8 +33,9 @@ function ResetForm() {
 
   return (
     <form className="card auth-card" onSubmit={submit}>
-      <h2>Choose a new password</h2>
-      {done ? <p>Password changed. All your devices were logged out.</p> : (
+      <h2>{welcome ? "Choose your password" : "Choose a new password"}</h2>
+      {welcome && !done && <p className="muted">IT has created your PartsDesk account. Choose a password to start using it.</p>}
+      {done ? <p>{welcome ? "Your password is set. You can log in now." : "Password changed. All your devices were logged out."}</p> : (
         <>
           <ErrorBox error={error} />
           <label>New password

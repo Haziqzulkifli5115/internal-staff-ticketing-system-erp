@@ -18,7 +18,7 @@ Final capstone project, Haziq bin Zulkifli. Test data only: every company, name 
 | 6 | LangGraph agent: classify, prioritise, search documents and ERP, answer or escalate | Done |
 | 7 | Next.js frontend: staff, department rep, department head and admin screens | Done |
 | 8 | Security hardening and load handling | Done |
-| 9 | Any ERP or none: ERPNext, Odoo, SAP S/4HANA, SAP Business One, Dynamics 365 BC, AutoCount, SQL Account, generic REST, file import | Done |
+| 9 | Any ERP or none: ERPNext, Odoo, SAP S/4HANA, SAP Business One, Dynamics 365 BC, AutoCount, SQL Account, generic REST | Done |
 | 10 | Testing (unit, AI trick prompts, load), deployment in Docker with HTTPS, documentation | Done |
 
 ## Folders
@@ -236,13 +236,13 @@ API endpoints, tried out at http://localhost:8000/docs (the screens come in Step
 
 | Endpoint | What it does |
 |---|---|
-| `POST /auth/register` | Sign up. Company e-mail only (`ALLOWED_EMAIL_DOMAINS`), no throwaway mailboxes, strong password. Every new account is `staff` |
-| `GET /auth/verify-email?token=` | The link in the confirmation e-mail. The account cannot log in until this is done |
-| `POST /auth/resend-verification` | New confirmation link |
+| `POST /people` | IT reps, IT heads and the admin add a person (company e-mail only, no throwaway mailboxes; only the admin can add an admin). The person gets an e-mail link (3 days, works once) to choose their own password. There is no self sign-up |
 | `POST /auth/login` | Returns an access token (15 minutes) and sets the refresh token as an httpOnly cookie |
 | `POST /auth/refresh` | New access token from the cookie. Each refresh token works once; reusing one ends every session of that user |
 | `POST /auth/logout` | Ends this session (`?everywhere=true`: all devices) |
-| `POST /auth/forgot-password`, `POST /auth/reset-password` | Reset by e-mail link (1 hour, works once). Logs out all devices |
+| `POST /auth/forgot-password` | Sends a reset request to IT. Nothing is e-mailed to the person until IT approves it |
+| `GET /account-requests`, `POST /account-requests/{id}/approve`, `.../reject` | IT reviews reset requests. Approving e-mails a reset link (1 hour, works once); nobody can approve their own request |
+| `POST /auth/reset-password` | Sets a new password from an invitation or reset link. A reset logs out all devices |
 | `GET /auth/me` | Who is logged in |
 | `GET /admin/users`, `PATCH /admin/users/{id}`, `POST /admin/users/{id}/unlock` | Admin only: find users, set role, department, active; unlock |
 
@@ -268,8 +268,8 @@ uvicorn app.main:app --reload --port 8000
 `create_admin.py` creates your own admin account (use an `@tekmotif.test` address). Then in
 http://localhost:8000/docs: `POST /auth/login`, copy `access_token`, click **Authorize** and paste it.
 
-To try sign-up: `POST /auth/register`, open the e-mail in Mailpit (http://localhost:8025) and click the link.
-For the reset link, copy the token from the e-mail into `POST /auth/reset-password` (the page comes in Step 7).
+To add a person: log in as an IT rep or the admin, `POST /people`, then open the invitation in Mailpit
+(http://localhost:8025) and follow the link to choose a password.
 
 ## Step 5: Documents and AI search
 
@@ -360,7 +360,8 @@ the backend and the database.
 
 | Page | Who | What |
 |---|---|---|
-| `/login`, `/register`, `/auth/verify-email`, `/forgot-password`, `/reset-password` | Everyone | Accounts. The links in e-mails open these pages |
+| `/login`, `/forgot-password`, `/reset-password` | Everyone | Log in, ask IT for a reset, set a password from an e-mail link. `/register` only explains that IT creates accounts |
+| `/account-requests` | IT reps, IT heads, admin | Accounts: add a person, approve or decline password reset requests |
 | `/tickets/new` | Everyone except admin | Ask a question, optionally suggest a department |
 | `/tickets` | Everyone except admin | My questions |
 | `/tickets/{id}` | Requester, department, management | The conversation, the sources behind every AI answer, accept / ask for a person; department staff: reply, internal note, resolve, priority, status, re-route, assign to me, save a reply as knowledge |
@@ -502,7 +503,6 @@ department) and **connects to the ERP a customer already uses**, chosen in the w
 | ERPNext | tested live (this project's example) |
 | Odoo, SAP S/4HANA, SAP Business One, Dynamics 365 Business Central, AutoCount, SQL Account | built from each vendor's API documentation, tested with recorded replies |
 | Other ERP (generic REST API, described by a mapping) | built, tested with recorded replies |
-| ERP without an API (scheduled CSV file import) | built, tested live with the mock data |
 
 [docs/ERP_INTEGRATION.md](docs/ERP_INTEGRATION.md) has what each ERP can answer, which settings it needs and
 where the customer finds them.
@@ -538,10 +538,7 @@ Restart uvicorn and the worker, then log in as admin and open **ERP connection**
 
 1. **ERPNext:** enter the address, key and secret from `.env`, press **Test connection**, then **Save and use**.
 2. **No ERP:** choose it and save, then ask a stock question as staff@. It goes to the department.
-3. **File import:** run `python scripts\export_erp_csv.py` (it writes the mock data as CSV files into
-   `data\erp_import`), choose **ERP without an API (file import)**, test, save, and ask a stock question.
-   The answer says "ERP data as of …".
-4. Switch back to **ERPNext** when done.
+3. Switch back to **ERPNext** when done.
 
 Any other ERP: choose it and fill in its fields. *Test connection* shows what works with that customer's system.
 

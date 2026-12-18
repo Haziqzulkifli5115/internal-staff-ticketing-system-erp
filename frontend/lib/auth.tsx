@@ -88,6 +88,9 @@ export function useAuth(): AuthState {
 
 export const isDeptStaff = (user: User | null) => !!user && (user.role === "dept_rep" || user.role === "dept_head");
 
+export const canReviewAccounts = (user: User | null) =>
+  !!user && (user.role === "admin" || (user.department_code === "IT" && (user.role === "dept_rep" || user.role === "dept_head")));
+
 export function homeFor(user: User): string {
   if (user.role === "admin") return "/admin";
   if (user.role === "management") return "/overview";
@@ -98,6 +101,7 @@ export function homeFor(user: User): string {
 export function canOpen(path: string, user: User): boolean {
   const page = path.split(/[?#]/)[0];
   if (page === "/admin" || page.startsWith("/admin/")) return user.role === "admin";
+  if (page === "/account-requests") return canReviewAccounts(user);
   if (user.role === "admin") return false;
   if (page === "/queue") return isDeptStaff(user);
   if (page === "/overview") return user.role === "management" || user.role === "dept_head";

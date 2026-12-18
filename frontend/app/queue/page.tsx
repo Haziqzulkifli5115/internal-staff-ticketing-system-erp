@@ -12,7 +12,7 @@ const FILTERS: { key: string; label: string; statuses: string[] }[] = [
   { key: "open", label: "Needs action", statuses: ["escalated", "in_progress"] },
   { key: "waiting", label: "Waiting for requester", statuses: ["waiting_on_requester"] },
   { key: "ai", label: "Answered by AI", statuses: ["ai_answered"] },
-  { key: "done", label: "Resolved", statuses: ["resolved", "closed"] },
+  { key: "done", label: "Resolved", statuses: ["resolved"] },
 ];
 
 export default function QueuePage() {

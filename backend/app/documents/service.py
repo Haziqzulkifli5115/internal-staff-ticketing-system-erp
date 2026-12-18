@@ -68,22 +68,24 @@ class Hit:
 SEARCH_SQL = """
 WITH q AS (SELECT %(embedding)s::vector AS embedding, websearch_to_tsquery('english', %(text)s) AS terms),
 by_meaning AS (
-    SELECT c.id, row_number() OVER (ORDER BY c.embedding <=> q.embedding) AS rank
+    SELECT c.id, (c.embedding <=> q.embedding)::float8 AS distance,
+           row_number() OVER (ORDER BY c.embedding <=> q.embedding) AS rank
     FROM document_chunks c JOIN documents d ON d.id = c.document_id, q
     WHERE d.status = 'approved' AND NOT c.flagged AND c.embedding IS NOT NULL
       AND (%(department)s::text IS NULL OR d.department_id = (SELECT id FROM departments WHERE code = %(department)s))
     ORDER BY c.embedding <=> q.embedding
     LIMIT 40),
 by_keyword AS (
-    SELECT c.id, row_number() OVER (ORDER BY ts_rank_cd(c.content_tsv, q.terms) DESC) AS rank
+    SELECT c.id, NULL::float8 AS distance,
+           row_number() OVER (ORDER BY ts_rank_cd(c.content_tsv, q.terms) DESC) AS rank
     FROM document_chunks c JOIN documents d ON d.id = c.document_id, q
     WHERE d.status = 'approved' AND NOT c.flagged AND c.content_tsv @@ q.terms
       AND (%(department)s::text IS NULL OR d.department_id = (SELECT id FROM departments WHERE code = %(department)s))
     ORDER BY ts_rank_cd(c.content_tsv, q.terms) DESC
     LIMIT 40),
 fused AS (
-    SELECT id, sum(1.0 / (60 + rank)) AS score FROM (
-        SELECT * FROM by_meaning UNION ALL SELECT * FROM by_keyword) both_lists
+    SELECT id, sum(1.0 / (60 + rank)) AS score, min(distance) AS distance, bool_or(distance IS NULL) AS keyword
+    FROM (SELECT * FROM by_meaning UNION ALL SELECT * FROM by_keyword) both_lists
     GROUP BY id)
 SELECT c.id AS chunk_id, d.id AS document_id, d.title, dep.code AS department_code,
        d.sensitivity::text AS sensitivity, c.page_number, c.content, f.score::float AS score
@@ -91,9 +93,17 @@ FROM fused f
 JOIN document_chunks c ON c.id = f.id
 JOIN documents d ON d.id = c.document_id
 JOIN departments dep ON dep.id = d.department_id
+WHERE f.keyword OR %(max_distance)s::float8 IS NULL OR f.distance <= %(max_distance)s::float8
 ORDER BY f.score DESC
 LIMIT %(limit)s
 """
+
+
+def max_search_distance() -> float | None:
+    s = get_settings()
+    if s.search_max_distance is not None:
+        return s.search_max_distance
+    return None if s.embed_provider == "fake" else 0.75
 
 
 def search(user_id: UUID | None, query: str, limit: int = 6, department: str | None = None,
@@ -102,7 +112,8 @@ def search(user_id: UUID | None, query: str, limit: int = 6, department: str | N
     if not query:
         return []
     embedding = to_pgvector(get_embedder().embed_query(query))
-    params = {"embedding": embedding, "text": query, "department": department, "limit": limit}
+    params = {"embedding": embedding, "text": query, "department": department, "limit": limit,
+              "max_distance": max_search_distance()}
     context = system_db() if as_system else user_db(user_id)
     with context as conn:
         conn.execute("SET LOCAL hnsw.iterative_scan = 'relaxed_order'")

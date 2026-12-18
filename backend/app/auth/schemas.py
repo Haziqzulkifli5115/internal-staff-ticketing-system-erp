@@ -1,4 +1,5 @@
 import re
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -10,18 +11,18 @@ class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-class RegisterIn(Strict):
+class NewPersonIn(Strict):
     email: str = Field(max_length=254, examples=["aisyah.rahman@tekmotif.test"])
     full_name: str = Field(min_length=2, max_length=100, examples=["Aisyah Rahman"])
-    password: str = Field(min_length=1, max_length=128)
     department_code: str = Field(pattern=r"^[A-Z]{2,5}$", examples=["ENG"])
+    role: Literal["staff", "engineer", "dept_rep", "dept_head", "management", "admin"] = "staff"
 
     @field_validator("full_name")
     @classmethod
     def clean_name(cls, value: str) -> str:
         value = " ".join(value.split())
         if len(value) < 2 or not _NAME.match(value) or not any(c.isalpha() for c in value):
-            raise ValueError("Enter your name using letters (no symbols like < > { }).")
+            raise ValueError("Enter the name using letters (no symbols like < > { }).")
         return value
 
 

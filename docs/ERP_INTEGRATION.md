@@ -3,8 +3,8 @@
 PartsDesk works **with no ERP at all**: the AI answers from the company's approved documents, and questions
 that need live data go to the right department. Its main strength is that it **can connect to the ERP a
 customer already uses**, so nobody changes systems. ERPNext is the working example tested live in this
-project; Odoo, SAP S/4HANA, SAP Business One, Dynamics 365 Business Central, AutoCount, SQL Account, a generic
-REST connector and file import are built as well and can be chosen on the admin page.
+project; Odoo, SAP S/4HANA, SAP Business One, Dynamics 365 Business Central, AutoCount, SQL Account and a generic
+REST connector are built as well and can be chosen on the admin page.
 
 ## Rules that hold for every ERP
 
@@ -32,7 +32,7 @@ registry (app/erp/registry.py): which ERP is in use
   ├── NoErp                 app/erp/base.py       capabilities: none
   ├── ERPNextAdapter        app/erp/erpnext.py    capabilities: all seven lookups
   ├── OdooAdapter, SapS4Adapter, SapB1Adapter, DynamicsBCAdapter, AutoCountAdapter,
-  │   SqlAccountAdapter, GenericRestAdapter, FileImportAdapter   app/erp/<name>.py
+  │   SqlAccountAdapter, GenericRestAdapter                      app/erp/<name>.py
   └── shared HTTP plumbing (timeouts, retry, cache, errors)      app/erp/http.py
 ```
 
@@ -100,7 +100,6 @@ system once, because each installation can differ (versions, add-ons, permission
 | AutoCount | AOTG address, user, password, account book API key, paths | Book activated with AOTG; paths copied from the installation's AOTG API reference |
 | SQL Account | API address, access key, secret key (region and service have defaults) | Tools › Maintain User › More › API Secret Key, for an API user with view rights |
 | Generic REST | API address, login header and value, mapping (JSON) | The ERP's API documentation; mapping format in app/erp/generic_rest.py |
-| File import | maximum age of the data | The ERP exports CSV files into ERP_IMPORT_DIR (formats in app/erp/file_import.py) |
 
 ### How each one talks to its ERP
 
@@ -126,11 +125,9 @@ system once, because each installation can differ (versions, add-ons, permission
   the official AWS test case. `/stockitem` gives the item, reference cost and price, and prices per unit of
   measure. If the reply has no stock balance, stock questions go to people instead of saying "0 in stock".
 - **Generic REST:** any JSON API, described by a mapping. Paths must start with `/` and stay on the given address.
-- **File import:** CSV files in ERP_IMPORT_DIR. Every answer says how old the data is, and data older than the
-  limit counts as unavailable. `python scripts/export_erp_csv.py` writes the mock data in this format.
 
 ### Bridge agent (designed, for ERPs that only exist inside the office network)
 A small program installed on a PC or server next to the ERP. It connects **out** to PartsDesk over HTTPS,
 so the customer's IT does not open any port. PartsDesk sends it signed lookup requests from the fixed list
 above. It runs them against the local ERP with its read-only login and sends back the common format.
-It refuses anything that is not on the list. Until it exists, file import covers these ERPs.
+It refuses anything that is not on the list. Until it exists, these ERPs run with "No ERP": questions that need live data go to people.

@@ -1,5 +1,5 @@
 import pytest
-from psycopg.errors import InsufficientPrivilege
+from psycopg.errors import CheckViolation, InsufficientPrivilege
 
 
 EXPECTED_DOCUMENTS = {
@@ -145,11 +145,18 @@ def test_nothing_allowed_without_login(world):
             (world.users["staff_prc"],))
 
 
-def test_requester_can_close_own_ticket(world):
+def test_requester_can_mark_own_ticket_resolved(world):
     world.as_user("staff_prc")
     with world.conn.transaction(force_rollback=True):
-        world.q("UPDATE tickets SET status = 'closed', answer_accepted = true WHERE id = %s", (world.tickets["tk_fin"],))
-        assert world.q("SELECT status FROM tickets WHERE id = %s", (world.tickets["tk_fin"],))[0]["status"] == "closed"
+        world.q("UPDATE tickets SET status = 'resolved', answer_accepted = true WHERE id = %s", (world.tickets["tk_fin"],))
+        assert world.q("SELECT status FROM tickets WHERE id = %s", (world.tickets["tk_fin"],))[0]["status"] == "resolved"
+
+
+def test_no_ticket_can_be_closed(world):
+    blocked(world, "staff_prc", "UPDATE tickets SET status = 'closed' WHERE id = %s", (world.tickets["tk_fin"],))
+    world.as_user("rep_prc")
+    with pytest.raises(CheckViolation), world.conn.transaction():
+        world.q("UPDATE tickets SET status = 'closed' WHERE id = %s", (world.tickets["tk_prc"],))
 
 
 def test_rep_can_reroute_wrongly_classified_ticket(world):

@@ -113,13 +113,17 @@ export async function api<T>(path: string, { method = "GET", json, form, retry =
   return (await resp.json()) as T;
 }
 
-export async function downloadFile(path: string, fileName: string) {
+export async function fetchFile(path: string): Promise<Blob> {
   const resp = await fetch(`${API_URL}${path}`, {
     headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
     credentials: "include",
   });
   if (!resp.ok) throw await readError(resp);
-  const url = URL.createObjectURL(await resp.blob());
+  return resp.blob();
+}
+
+export async function downloadFile(path: string, fileName: string) {
+  const url = URL.createObjectURL(await fetchFile(path));
   const link = document.createElement("a");
   link.href = url;
   link.download = fileName;

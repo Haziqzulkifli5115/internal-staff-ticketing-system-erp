@@ -26,6 +26,7 @@ export default function ForgotPasswordPage() {
     <AuthFrame>
       <form className="card auth-card" onSubmit={submit}>
         <h2>Reset your password</h2>
+        {!message && <p className="muted">For security, IT checks every reset request. Once approved, the reset link is e-mailed to you.</p>}
         {message ? <p>{message}</p> : (
           <>
             <ErrorBox error={error} />

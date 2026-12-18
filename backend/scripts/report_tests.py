@@ -14,7 +14,7 @@ WHAT = {
     "test_worker.py": "Background worker, claims and retries, daily AI limits, production settings check",
     "test_hardening.py": "Request size limits and security headers",
     "test_erp.py": "Common ERP format, No ERP mode, admin ERP connection page, encrypted secrets",
-    "test_erp_adapters.py": "Each ERP adapter with recorded replies (ERPNext, Odoo, SAP, Dynamics, AutoCount, SQL Account, generic, file import)",
+    "test_erp_adapters.py": "Each ERP adapter with recorded replies (ERPNext, Odoo, SAP, Dynamics, AutoCount, SQL Account, generic)",
 }
 
 

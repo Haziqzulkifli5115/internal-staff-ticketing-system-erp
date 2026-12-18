@@ -7,6 +7,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app import jobs
+from app.admin.accounts import people_router
+from app.admin.accounts import router as account_requests_router
 from app.admin.erp import router as erp_admin_router
 from app.admin.router import router as admin_router
 from app.auth.router import router as auth_router
@@ -48,6 +50,8 @@ app.add_middleware(SecurityHeaders)
 
 app.include_router(auth_router)
 app.include_router(admin_router)
+app.include_router(account_requests_router)
+app.include_router(people_router)
 app.include_router(erp_admin_router)
 app.include_router(documents_router)
 app.include_router(tickets_router)

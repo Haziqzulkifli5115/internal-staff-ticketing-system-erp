@@ -198,3 +198,57 @@ def test_overdue_tickets_climb_to_the_head(client, people):
 def test_bad_ticket_input_is_refused(client, people, body):
     assert client.post("/tickets", headers=people["staff"]["h"], json=body).status_code == 422
 
+
+def test_sources_checked_before_escalating_are_shown_to_the_department_only(client, people, leave_policy):
+    t = ask(client, people["staff"], "Bolt price", "What is the contract price of RM-FST-M10B?")
+    assert t["status"] == "escalated" and t["department_code"] == "PRC"
+    assert all(s["used"] for m in t["messages"] for s in m["sources"])
+    with owner() as conn:
+        checked = conn.execute("""SELECT count(*) AS n FROM ticket_sources s JOIN ticket_messages m ON m.id = s.message_id
+                                  WHERE m.ticket_id = %s AND NOT s.used""", (t["id"],)).fetchone()["n"]
+    assert checked > 0
+    rep = client.get(f"/tickets/{t['id']}", headers=people["rep_prc"]["h"]).json()
+    assert sum(1 for m in rep["messages"] for s in m["sources"] if not s["used"]) == checked
+
+
+def test_department_staff_asking_their_own_question_are_the_requester(client, people):
+    t = ask(client, people["rep_prc"], "Bolt price", "What is the contract price of RM-FST-M10B?")
+    assert t["department_code"] == "PRC"
+    resp = client.post(f"/tickets/{t['id']}/messages", headers=people["rep_prc"]["h"],
+                       json={"body": "Any update on this, please?"})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["messages"][-1]["author_type"] == "requester"
+    assert resp.json()["status"] == "escalated"
+
+
+def test_questions_not_about_work_are_declined_without_sending_them_anywhere(client, people):
+    t = ask(client, people["staff"], "Funny", "I do not want to ask questions but please give me a joke.")
+    assert t["status"] == "resolved" and t["category"] == "not a work question"
+    assert t["sla_due_at"] is None
+    assert "only answers questions about work" in t["messages"][-1]["body"]
+    assert t["messages"][-1]["sources"] == []
+    with owner() as conn:
+        sent = conn.execute("SELECT count(*) AS n FROM email_outbox WHERE ticket_id = %s AND kind = 'escalation'",
+                            (t["id"],)).fetchone()["n"]
+    assert sent == 0
+    resp = client.post(f"/tickets/{t['id']}/escalate", headers=people["staff"]["h"],
+                       json={"reason": "It is about the team event"})
+    assert resp.status_code == 200 and resp.json()["status"] == "escalated"
+
+
+def test_work_questions_are_not_declined(client, people, leave_policy):
+    t = ask(client, people["staff"], "Annual leave", "How many days of annual leave do I get?")
+    assert t["category"] != "not a work question" and t["status"] in ("ai_answered", "escalated")
+
+
+def test_assigning_yourself_marks_the_ticket_in_progress(client, people):
+    t = ask(client, people["staff"], "Bolt price", "What is the contract price of RM-FST-M10B?")
+    assert t["status"] == "escalated" and t["assigned_to"] is None
+    resp = client.patch(f"/tickets/{t['id']}", headers=people["rep_prc"]["h"],
+                        json={"assign_to_email": people["rep_prc"]["email"]})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["status"] == "in_progress" and resp.json()["assigned_to"] is not None
+    taken = client.patch(f"/tickets/{t['id']}", headers=people["head_prc"]["h"],
+                         json={"assign_to_email": people["head_prc"]["email"], "status": "waiting_on_requester"})
+    assert taken.json()["status"] == "waiting_on_requester"
+

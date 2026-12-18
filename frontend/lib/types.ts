@@ -5,6 +5,7 @@ export interface Source {
   erp_doctype: string | null;
   erp_name: string | null;
   snippet: string | null;
+  used: boolean;
 }
 
 export interface Message {
@@ -31,6 +32,7 @@ export interface Ticket {
   requester_name: string;
   requester_department: string;
   assigned_to_name: string | null;
+  assigned_to: string | null;
   ai_confidence: number | null;
   answer_accepted: boolean | null;
   sla_due_at: string | null;
@@ -89,7 +91,7 @@ export function formatTime(value: string | null): string {
 
 export function isOverdue(ticket: Ticket): boolean {
   const due = parseTime(ticket.sla_due_at);
-  return !!due && due.getTime() < Date.now() && !["resolved", "closed", "ai_answered"].includes(ticket.status);
+  return !!due && due.getTime() < Date.now() && !["resolved", "ai_answered"].includes(ticket.status);
 }
 
 export const STATUS_LABEL: Record<string, string> = {
@@ -99,5 +101,4 @@ export const STATUS_LABEL: Record<string, string> = {
   in_progress: "In progress",
   waiting_on_requester: "Waiting for you",
   resolved: "Resolved",
-  closed: "Closed",
 };

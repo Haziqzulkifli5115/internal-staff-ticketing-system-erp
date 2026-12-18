@@ -174,3 +174,38 @@ def test_search_handles_hostile_queries(client, people):
     assert client.post("/search", headers=people["staff_prc"], json={"query": "x" * 1001}).status_code == 422
     assert client.post("/search", json={"query": "steel"}).status_code == 401
 
+
+def test_word_document_can_be_previewed_as_text(client, people):
+    import docx
+    secret = word()
+    document = docx.Document()
+    document.add_paragraph(f"Torque for the bracket bolts is 25 Nm. Reference {secret}.")
+    buffer = io.BytesIO()
+    document.save(buffer)
+    doc_id = upload(client, people["rep_prc"], name="torque.docx", data=buffer.getvalue(),
+                    mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document").json()["id"]
+    resp = client.get(f"/documents/{doc_id}/preview", headers=people["rep_prc"])
+    assert resp.status_code == 200
+    assert resp.json()["kind"] == "docx" and secret in resp.json()["text"] and resp.json()["truncated"] is False
+
+
+def test_text_preview_keeps_the_access_rules(client, people):
+    secret = word()
+    doc_id = upload(client, people["rep_prc"], f"Contract price for M8 nuts is 0.12 each. Code {secret}.",
+                    sensitivity="confidential").json()["id"]
+    client.post(f"/documents/{doc_id}/approve", headers=people["head_prc"])
+    mine = client.get(f"/documents/{doc_id}/preview", headers=people["rep_prc"])
+    assert mine.status_code == 200 and mine.json()["kind"] == "txt" and secret in mine.json()["text"]
+    assert client.get(f"/documents/{doc_id}/preview", headers=people["staff_prc"]).status_code == 404
+    assert client.get(f"/documents/{doc_id}/preview", headers=people["head_fin"]).status_code == 404
+
+
+def test_unrelated_documents_are_not_returned(client, people, monkeypatch):
+    doc_id = upload(client, people["rep_prc"], f"Torque for M10 bolts is 25 Nm. Code {word()}.",
+                    sensitivity="general").json()["id"]
+    client.post(f"/documents/{doc_id}/approve", headers=people["head_prc"])
+    nonsense = f"{word()} {word()}"
+    assert search(client, people["staff_prc"], nonsense)
+    monkeypatch.setattr(get_settings(), "search_max_distance", 0.75)
+    assert search(client, people["staff_prc"], nonsense) == set()
+

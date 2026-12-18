@@ -9,12 +9,12 @@ import { Department, formatTime } from "@/lib/types";
 
 interface AdminUser {
   id: string; email: string; full_name: string; role: string; department_code: string;
-  is_active: boolean; email_verified: boolean; locked: boolean; last_login_at: string | null;
+  is_active: boolean; email_verified: boolean; locked: boolean; approved: boolean; last_login_at: string | null;
 }
 interface UserPage { users: AdminUser[]; total: number; limit: number; offset: number }
 interface Summary { department: string; status: string; tickets: number }
 
-const PAGE_SIZES = [10, 20, 50];
+const PAGE_SIZE = 6;
 
 function pageNumbers(current: number, last: number): (number | "gap")[] {
   const wanted = new Set([1, last, current - 1, current, current + 1].filter((n) => n >= 1 && n <= last));
@@ -90,7 +90,7 @@ export default function AdminPage() {
   const [summary, setSummary] = useState<Summary[]>([]);
   const [searchBox, setSearchBox] = useState("");
   const [search, setSearch] = useState("");
-  const [pageSize, setPageSize] = useState(20);
+  const pageSize = PAGE_SIZE;
   const [pageNo, setPageNo] = useState(1);
   const [toDeactivate, setToDeactivate] = useState<AdminUser | null>(null);
   const [notice, setNotice] = useState("");
@@ -104,7 +104,7 @@ export default function AdminPage() {
       if (pageNo > last) setPageNo(last);
       else setPage(p);
     }).catch(setError);
-  }, [search, pageSize, pageNo]);
+  }, [search, pageNo]);
 
   useEffect(() => {
     if (user?.role !== "admin") return;
@@ -160,7 +160,7 @@ export default function AdminPage() {
                     </select>
                   </td>
                   <td className="small">
-                    {u.is_active ? "active" : "deactivated"}{!u.email_verified && " · not confirmed"}
+                    {u.is_active ? (u.approved ? "active" : "waiting for IT approval") : "deactivated"}{!u.email_verified && " · not confirmed"}
                     {u.locked && <> · <strong className="text-danger">locked</strong></>}
                   </td>
                   <td className="small">{formatTime(u.last_login_at)}</td>
@@ -185,11 +185,6 @@ export default function AdminPage() {
                           onClick={() => setPageNo(n)}>{n}</button>)}
               <button className="button small" disabled={pageNo >= lastPage} onClick={() => setPageNo(pageNo + 1)}>Next</button>
             </div>
-            <label className="pager-size">Per page
-              <select value={pageSize} onChange={(e) => { setPageSize(Number(e.target.value)); setPageNo(1); }}>
-                {PAGE_SIZES.map((n) => <option key={n} value={n}>{n}</option>)}
-              </select>
-            </label>
           </nav>
         </>
       )}

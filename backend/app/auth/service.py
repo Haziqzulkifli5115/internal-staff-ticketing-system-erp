@@ -15,6 +15,10 @@ from app.security.tokens import create_access_token, hash_token, new_secret_toke
 LOGIN_FAILED = "E-mail or password is incorrect, or the account is locked. Try again later or reset your password."
 LINK_INVALID = "This link is invalid or has expired. Ask for a new one."
 CHECK_INBOX = "If this e-mail can be used, a message is on its way. Check your inbox."
+RESET_RECEIVED = ("If this e-mail belongs to an account, your request has been sent to IT. You will get an e-mail "
+                  "with a reset link once IT approves it.")
+WAITING_FOR_IT = "Your account is waiting for approval from IT. You will get an e-mail as soon as it is approved."
+REVIEWER_ROLES = ("dept_rep", "dept_head")
 
 
 class AuthError(Exception):
@@ -39,7 +43,7 @@ class Session:
 
 
 USER_FIELDS = """u.id, u.email::text AS email, u.full_name, u.role::text AS role, u.password_hash,
-                 u.is_active, u.email_verified_at, u.failed_login_count,
+                 u.is_active, u.email_verified_at, u.approved_at, u.failed_login_count,
                  coalesce(u.locked_until > now(), false) AS is_locked,
                  d.code AS department_code, d.name AS department_name"""
 
@@ -85,49 +89,28 @@ def _ip(client: Client) -> str | None:
     return clean_ip(client.ip)
 
 
+def reviewers(conn) -> list[dict]:
+    return conn.execute(
+        """SELECT u.id, u.email::text AS email, u.full_name FROM users u JOIN departments d ON d.id = u.department_id
+           WHERE u.is_active AND u.email_verified_at IS NOT NULL AND u.approved_at IS NOT NULL
+             AND (u.role = 'admin' OR (d.code = 'IT' AND u.role::text = ANY(%s)))""",
+        (list(REVIEWER_ROLES),)).fetchall()
+
+
+def notify_reviewers(conn, kind: str, user_id: UUID) -> None:
+    person = conn.execute("""SELECT u.full_name, u.email::text AS email, d.name AS department FROM users u
+                             JOIN departments d ON d.id = u.department_id WHERE u.id = %s""", (user_id,)).fetchone()
+    for r in reviewers(conn):
+        if r["id"] == user_id:
+            continue
+        subject, body = emails.review_needed(r["full_name"], kind, person["full_name"], person["email"],
+                                             person["department"])
+        queue_email(conn, "account_review", r["email"], subject, body)
+
+
 def list_departments() -> list[dict]:
     with system_db() as conn:
         return conn.execute("SELECT code, name FROM departments ORDER BY name").fetchall()
-
-
-def register(email: str, full_name: str, password: str, department_code: str, client: Client) -> None:
-    try:
-        email = check_signup_email(email)
-    except EmailRejected as error:
-        raise AuthError(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from None
-    problems = password_problems(password, email, full_name)
-    if problems:
-        raise AuthError(status.HTTP_422_UNPROCESSABLE_CONTENT, " ".join(problems))
-
-    with system_db() as conn:
-        dept = conn.execute("SELECT id FROM departments WHERE code = %s", (department_code,)).fetchone()
-        if dept is None:
-            raise AuthError(status.HTTP_422_UNPROCESSABLE_CONTENT, "Choose a department from the list.")
-        existing = conn.execute("SELECT id, full_name FROM users WHERE email = %s", (email,)).fetchone()
-        if existing:
-            subject, body = emails.account_already_exists(existing["full_name"])
-            queue_email(conn, "verify_email", email, subject, body)
-            audit(conn, "auth.signup_existing_email", target_type="user", target_id=existing["id"], ip=client.ip)
-            return
-        user_id = conn.execute(
-            """INSERT INTO users (email, full_name, password_hash, role, department_id)
-               VALUES (%s, %s, %s, 'staff', %s) RETURNING id""",
-            (email, full_name, hash_password(password), dept["id"])).fetchone()["id"]
-        token = _issue_token(conn, user_id, "verify_email", hours=24)
-        subject, body = emails.verify_email(full_name, token)
-        queue_email(conn, "verify_email", email, subject, body)
-        audit(conn, "auth.signup", actor_id=user_id, actor_role="staff", target_type="user", target_id=user_id,
-              ip=client.ip, details={"department": department_code})
-
-
-def resend_verification(email: str, client: Client) -> None:
-    with system_db() as conn:
-        user = conn.execute("SELECT id, full_name, email_verified_at FROM users WHERE email = %s AND is_active",
-                            (normalize_email(email),)).fetchone()
-        if user and user["email_verified_at"] is None:
-            token = _issue_token(conn, user["id"], "verify_email", hours=24)
-            subject, body = emails.verify_email(user["full_name"], token)
-            queue_email(conn, "verify_email", normalize_email(email), subject, body)
 
 
 def verify_email(token: str, client: Client) -> None:
@@ -135,6 +118,10 @@ def verify_email(token: str, client: Client) -> None:
         user = _use_token(conn, token, "verify_email")
         conn.execute("UPDATE users SET email_verified_at = coalesce(email_verified_at, now()) WHERE id = %s",
                      (user["id"],))
+        if user["approved_at"] is None and user["email_verified_at"] is None:
+            notify_reviewers(conn, "signup", user["id"])
+            subject, body = emails.waiting_for_it(user["full_name"])
+            queue_email(conn, "account_review", user["email"], subject, body)
         audit(conn, "auth.email_verified", actor_id=user["id"], actor_role=user["role"], target_type="user",
               target_id=user["id"], ip=client.ip)
 
@@ -173,6 +160,10 @@ def login(email: str, password: str, client: Client) -> Session:
         elif user["email_verified_at"] is None:
             error = AuthError(status.HTTP_403_FORBIDDEN,
                               "Confirm your e-mail address first. Check your inbox, or ask for a new link.")
+        elif user["approved_at"] is None:
+            audit(conn, "auth.login_failed", actor_id=user["id"], target_type="user", target_id=user["id"],
+                  ip=client.ip, details={"reason": "waiting_for_approval"})
+            error = AuthError(status.HTTP_403_FORBIDDEN, WAITING_FOR_IT)
         else:
             new_hash = hash_password(password) if needs_rehash(user["password_hash"]) else user["password_hash"]
             conn.execute("""UPDATE users SET failed_login_count = 0, locked_until = NULL, last_login_at = now(),
@@ -208,7 +199,8 @@ def refresh(refresh_token: str | None, client: Client) -> Session:
             audit(conn, "auth.refresh_token_reused", actor_id=old["user_id"], target_type="user",
                   target_id=old["user_id"], ip=client.ip, details={"action": "all sessions ended"})
             error = AuthError(status.HTTP_401_UNAUTHORIZED, "Please log in again.")
-        elif not old["live"] or not user["is_active"] or user["email_verified_at"] is None:
+        elif (not old["live"] or not user["is_active"] or user["email_verified_at"] is None
+              or user["approved_at"] is None):
             error = AuthError(status.HTTP_401_UNAUTHORIZED, "Please log in again.")
         else:
             conn.execute("UPDATE user_sessions SET revoked_at = now(), last_used_at = now() WHERE id = %s",
@@ -233,13 +225,21 @@ def logout(session_id: UUID, everywhere: bool, user_id: UUID, client: Client) ->
 
 def forgot_password(email: str, client: Client) -> None:
     with system_db() as conn:
-        user = conn.execute("SELECT id, full_name, email::text AS email FROM users WHERE email = %s AND is_active",
+        user = conn.execute("""SELECT id, full_name, email::text AS email FROM users
+                               WHERE email = %s AND is_active AND approved_at IS NOT NULL""",
                             (normalize_email(email),)).fetchone()
-        if user:
-            token = _issue_token(conn, user["id"], "reset_password", hours=1)
-            subject, body = emails.reset_password(user["full_name"], token)
-            queue_email(conn, "reset_password", user["email"], subject, body)
-            audit(conn, "auth.password_reset_requested", target_type="user", target_id=user["id"], ip=client.ip)
+        if not user:
+            return
+        created = conn.execute(
+            """INSERT INTO account_requests (kind, user_id, request_ip) VALUES ('password_reset', %s, %s)
+               ON CONFLICT (user_id, kind) WHERE status = 'pending' DO NOTHING RETURNING id""",
+            (user["id"], _ip(client))).fetchone()
+        if created:
+            notify_reviewers(conn, "password_reset", user["id"])
+            subject, body = emails.reset_requested(user["full_name"])
+            queue_email(conn, "account_review", user["email"], subject, body)
+        audit(conn, "auth.password_reset_requested", target_type="user", target_id=user["id"], ip=client.ip,
+              details={"new_request": bool(created)})
 
 
 def reset_password(token: str, new_password: str, client: Client) -> None:
@@ -253,8 +253,10 @@ def reset_password(token: str, new_password: str, client: Client) -> None:
                      (hash_password(new_password), user["id"]))
         conn.execute("UPDATE user_sessions SET revoked_at = now() WHERE user_id = %s AND revoked_at IS NULL",
                      (user["id"],))
-        subject, body = emails.password_changed(user["full_name"])
-        queue_email(conn, "reset_password", user["email"], subject, body)
-        audit(conn, "auth.password_reset", actor_id=user["id"], actor_role=user["role"], target_type="user",
-              target_id=user["id"], ip=client.ip)
+        first_password = user["password_hash"] is None
+        if not first_password:
+            subject, body = emails.password_changed(user["full_name"])
+            queue_email(conn, "reset_password", user["email"], subject, body)
+        audit(conn, "auth.password_set" if first_password else "auth.password_reset", actor_id=user["id"],
+              actor_role=user["role"], target_type="user", target_id=user["id"], ip=client.ip)
 

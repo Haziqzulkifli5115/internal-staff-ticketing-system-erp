@@ -2,8 +2,8 @@ from fastapi import APIRouter, BackgroundTasks, Cookie, Depends, Query, Request,
 
 from app.auth import service
 from app.auth.deps import CurrentUser, client_of, current_user
-from app.auth.schemas import (DepartmentOut, EmailIn, LoginIn, MessageOut, RegisterIn, ResetPasswordIn, TokenIn,
-                              TokenOut, UserOut)
+from app.auth.schemas import (DepartmentOut, EmailIn, LoginIn, MessageOut, ResetPasswordIn, TokenIn, TokenOut,
+                              UserOut)
 from app.config import get_settings
 from app import jobs
 from app.security.email_rules import normalize_email
@@ -24,29 +24,9 @@ def _session_out(response: Response, session: service.Session) -> TokenOut:
     return TokenOut(access_token=session.access_token, expires_in=session.expires_in, user=UserOut(**session.user))
 
 
-@router.get("/departments", response_model=list[DepartmentOut], summary="Departments for the sign-up form")
+@router.get("/departments", response_model=list[DepartmentOut], summary="Departments, for forms")
 def departments():
     return service.list_departments()
-
-
-@router.post("/register", status_code=status.HTTP_202_ACCEPTED, response_model=MessageOut,
-             summary="Create an account (company e-mail only)")
-def register(body: RegisterIn, request: Request, background: BackgroundTasks):
-    client = client_of(request)
-    enforce(f"register:ip:{client.ip}", limit=10, window_seconds=3600)
-    service.register(body.email, body.full_name, body.password, body.department_code, client)
-    jobs.emails_queued(background)
-    return MessageOut(message=service.CHECK_INBOX)
-
-
-@router.post("/resend-verification", status_code=status.HTTP_202_ACCEPTED, response_model=MessageOut)
-def resend_verification(body: EmailIn, request: Request, background: BackgroundTasks):
-    client = client_of(request)
-    enforce(f"mail:ip:{client.ip}", limit=10, window_seconds=3600)
-    enforce(f"mail:email:{normalize_email(body.email)}", limit=3, window_seconds=3600)
-    service.resend_verification(body.email, client)
-    jobs.emails_queued(background)
-    return MessageOut(message=service.CHECK_INBOX)
 
 
 @router.post("/verify-email", response_model=MessageOut, summary="Confirm the e-mail with the token from the link")
@@ -54,7 +34,7 @@ def verify_email(body: TokenIn, request: Request):
     client = client_of(request)
     enforce(f"token:ip:{client.ip}", limit=30, window_seconds=900)
     service.verify_email(body.token, client)
-    return MessageOut(message="E-mail confirmed. You can log in now.")
+    return MessageOut(message="E-mail confirmed. IT now reviews your account; you will get an e-mail when it is approved.")
 
 
 @router.get("/verify-email", response_model=MessageOut, include_in_schema=False)
@@ -93,7 +73,7 @@ def forgot_password(body: EmailIn, request: Request, background: BackgroundTasks
     enforce(f"mail:email:{normalize_email(body.email)}", limit=3, window_seconds=3600)
     service.forgot_password(body.email, client)
     jobs.emails_queued(background)
-    return MessageOut(message=service.CHECK_INBOX)
+    return MessageOut(message=service.RESET_RECEIVED)
 
 
 @router.post("/reset-password", response_model=MessageOut)
